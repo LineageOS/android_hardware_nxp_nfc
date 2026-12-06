@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2010-2025 NXP
+ * Copyright 2010-2026 NXP
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -617,7 +617,8 @@ static NFCSTATUS phDnldNfc_BuildFramePkt(pphDnldNfc_DlContext_t pDlContext) {
           if (0 != (pDlContext->tRWInfo.wRWPldSize)) {
             if ((pDlContext->tRWInfo.bFramesSegmented) == true) {
               /* Turning ON the Fragmentation bit in FrameLen */
-              if (IS_CHIP_TYPE_GE(sn220u) || IS_CHIP_TYPE_EQ(pn560)) {
+              if (IS_CHIP_TYPE_GE(sn220u) || IS_CHIP_TYPE_EQ(pn560) ||
+                  IS_CHIP_TYPE_EQ(pn560_v2)) {
                 wFrameLen = PHDNLDNFC_SET_HDR_FRAGBIT_SN220(wFrameLen);
               } else {
                 wFrameLen = PHDNLDNFC_SET_HDR_FRAGBIT(wFrameLen);
@@ -632,7 +633,8 @@ static NFCSTATUS phDnldNfc_BuildFramePkt(pphDnldNfc_DlContext_t pDlContext) {
                 PH_DNLDNFC_UINT16_GET_LSB(wFrameLen);
 
             /* To ensure we have no frag bit set for crc calculation */
-            if (IS_CHIP_TYPE_GE(sn220u) || IS_CHIP_TYPE_EQ(pn560)) {
+            if (IS_CHIP_TYPE_GE(sn220u) || IS_CHIP_TYPE_EQ(pn560) ||
+                IS_CHIP_TYPE_EQ(pn560_v2)) {
               wFrameLen = PHDNLDNFC_CLR_HDR_FRAGBIT_SN220(wFrameLen);
             } else {
               wFrameLen = PHDNLDNFC_CLR_HDR_FRAGBIT(wFrameLen);
@@ -856,10 +858,14 @@ static NFCSTATUS phDnldNfc_ProcessFrame(void* pContext,
       if (phDnldNfc_FTRaw == (pDlCtxt->FrameInp.Type)) {
         if ((0 != (pDlCtxt->tRspBuffInfo.wLen)) &&
             (NULL != (pDlCtxt->tRspBuffInfo.pBuff))) {
-          memcpy((pDlCtxt->tRspBuffInfo.pBuff), (pInfo->pBuff),
-                 (pInfo->wLength));
-
-          (pDlCtxt->tRspBuffInfo.wLen) = (pInfo->wLength);
+          if (pInfo->wLength > pDlCtxt->tRspBuffInfo.wLen) {
+            NXPLOG_FWDNLD_D("Response buffer is smaller than received data!!");
+            android_errorWriteLog(0x534e4554, "522373927");
+            memcpy((pDlCtxt->tRspBuffInfo.pBuff), (pInfo->pBuff), pDlCtxt->tRspBuffInfo.wLen);
+          } else {
+            memcpy((pDlCtxt->tRspBuffInfo.pBuff), (pInfo->pBuff), pInfo->wLength);
+            (pDlCtxt->tRspBuffInfo.wLen) = pInfo->wLength;
+          }
         } else {
           NXPLOG_FWDNLD_E("Cannot update Response buff with received data!!");
         }

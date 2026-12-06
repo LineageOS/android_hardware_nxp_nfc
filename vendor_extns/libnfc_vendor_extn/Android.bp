@@ -26,7 +26,7 @@ cc_defaults {
     srcs: [
         "src/api/NfcExtensionApi.cpp",
         "src/common/log/phNxpLog.cc",
-        "src/common/utils/phNxpConfig.cc",
+        "src/common/utils/phNxpConfigExt.cc",
         "src/common/utils/config.cc",
         "src/core/controller/NfcExtensionController.cpp",
         "src/core/nci/NciCommandBuilder.cpp",
@@ -53,6 +53,8 @@ cc_defaults {
         "src/features/autocard/phNxpAutoCard.cpp",
         "src/features/dualAntenna/DualAntenna.cpp",
         "src/features/ntag/phNxpNTag.cpp",
+        "src/features/broadcast_frame/BroadcastFrameHandler.cpp",
+        "src/features/auto_obs_mode/AutoObserveModeSuspendHandler.cpp",
     ],
     export_include_dirs: [
         "inc/common",
@@ -76,6 +78,8 @@ cc_defaults {
         "src/features/autocard",
         "src/features/dualAntenna",
         "src/features/ntag",
+        "src/features/broadcast_frame",
+        "src/features/auto_obs_mode",
     ],
     shared_libs: [
         "libbase",

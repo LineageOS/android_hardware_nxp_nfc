@@ -1,5 +1,5 @@
 /*
- *  Copyright 2010-2025 NXP
+ *  Copyright 2010-2026 NXP
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -258,7 +258,8 @@ NFCSTATUS phDnldNfc_CheckIntegrity(uint8_t bChipVer, pphDnldNfc_Buff_t pCRCData,
             ((PHDNLDNFC_HWVER_PN557_MRA1_0 == bChipVer)))) ||
           (IS_CHIP_TYPE_EQ(sn100u) &&
            (PHDNLDNFC_HWVER_VENUS_MRA1_0 & bChipVer)) ||
-          ((IS_CHIP_TYPE_EQ(sn220u) || IS_CHIP_TYPE_EQ(pn560)) &&
+          ((IS_CHIP_TYPE_EQ(sn220u) || IS_CHIP_TYPE_EQ(pn560) ||
+            IS_CHIP_TYPE_EQ(pn560_v2)) &&
            (PHDNLDNFC_HWVER_VULCAN_MRA1_0 & bChipVer)) ||
           (IS_CHIP_TYPE_EQ(sn300u) &&
            (PHDNLDNFC_HWVER_EOS_MRA2_0 & bChipVer))) {
@@ -832,7 +833,8 @@ NFCSTATUS phDnldNfc_InitImgInfo(bool bMinimalFw, bool degradedFwDnld) {
     if ((NULL != gpphDnldContext->nxp_nfc_fw) &&
         (0 != gpphDnldContext->nxp_nfc_fw_len)) {
       uint16_t offsetFwMajorNum, offsetFwMinorNum;
-      if (IS_CHIP_TYPE_GE(sn220u) || IS_CHIP_TYPE_EQ(pn560)) {
+      if (IS_CHIP_TYPE_GE(sn220u) || IS_CHIP_TYPE_EQ(pn560) ||
+          IS_CHIP_TYPE_EQ(pn560_v2)) {
         offsetFwMajorNum =
             (static_cast<uint16_t>(gpphDnldContext->nxp_nfc_fw[795]) << 8U);
         offsetFwMinorNum =
@@ -878,7 +880,7 @@ NFCSTATUS phDnldNfc_LoadRecInfo(void) {
   uint8_t* pImageInfo = NULL;
   uint32_t ImageInfoLen = 0;
 
-  /* if memory is not allocated then allocate memory for donwload context
+  /* if memory is not allocated then allocate memory for download context
    * structure */
   phDnldNfc_SetHwDevHandle();
   wStatus = phDnldNfc_LoadFW(PLATFORM_LIB_PATH, &pImageInfo, &ImageInfoLen);
@@ -930,7 +932,7 @@ NFCSTATUS phDnldNfc_LoadPKInfo(void) {
   uint8_t* pImageInfo = NULL;
   uint32_t ImageInfoLen = 0;
 
-  /* if memory is not allocated then allocate memory for donwload context
+  /* if memory is not allocated then allocate memory for download context
    * structure */
   phDnldNfc_SetHwDevHandle();
 
@@ -1065,7 +1067,7 @@ NFCSTATUS phDnldNfc_LoadFW(const char* pathName, uint8_t** pImgInfo,
     (*pImgInfoLen) = (*(static_cast<uint16_t*>(pImageInfoLen)));
   }
   NXPLOG_FWDNLD_D("FW image loaded for chipType %s",
-                  pConfigFL->product[nfcFL.chipType]);
+                  pConfigFL->getProductName(nfcFL.chipType));
   return NFCSTATUS_SUCCESS;
 }
 

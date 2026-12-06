@@ -26,10 +26,11 @@
 
 using std::vector;
 
-bool gWaitingForDiscRsp;
-bool gWaitingForRfDeActivateRsp;
-bool bIsObserveModeEnabled;
-bool bIsObserveChangeInProgress;
+static bool gWaitingForDiscRsp;
+static bool gWaitingForRfDeActivateRsp;
+static bool bIsObserveModeEnabled;
+static bool bIsObserveChangeInProgress;
+static bool bIsObserveModeSuspended;
 
 /*******************************************************************************
  *
@@ -62,6 +63,10 @@ void setObserveChangeInProgress(bool flag) {
 }
 
 bool isObserveChangeInProgress() { return bIsObserveChangeInProgress; }
+
+void setObserveModeSuspended(bool flag) { bIsObserveModeSuspended = flag; }
+
+bool isObserveModeSuspended() { return bIsObserveModeSuspended; }
 /*******************************************************************************
  *
  * Function         handleObserveMode()
@@ -102,7 +107,7 @@ int handleObserveMode(uint16_t data_len, const uint8_t* p_data) {
  * Returns          It returns Rf deactivate status
  *
  ******************************************************************************/
-NFCSTATUS deactivateRfDiscovery() {
+static NFCSTATUS deactivateRfDiscovery() {
   if (NciDiscoveryCommandBuilderInstance.isRfDiscoveryCommandReceived()) {
     uint8_t rf_deactivate_cmd[] = {0x21, 0x06, 0x01, 0x00};
     uint8_t rsp[PHNCI_MAX_DATA_LEN] = {0};
@@ -129,7 +134,7 @@ NFCSTATUS deactivateRfDiscovery() {
  * Returns          It returns Rf deactivate status
  *
  ******************************************************************************/
-NFCSTATUS sendRfDiscoveryCommand(bool isObserveModeEnable) {
+static NFCSTATUS sendRfDiscoveryCommand(bool isObserveModeEnable) {
   if (NciDiscoveryCommandBuilderInstance.isRfDiscoveryCommandReceived()) {
     uint8_t rsp[PHNCI_MAX_DATA_LEN] = {0};
     uint16_t rsp_len = 0;
@@ -229,6 +234,7 @@ int handleObserveModeTechCommand(uint16_t data_len, const uint8_t* p_data) {
   if (phNxpNciHal_isObserveModeSupported() &&
       (techValue & OBSERVE_MODE_TECH_COMMAND_SUPPORT_FLAG_FOR_ALL_TECH ||
        techValue == NCI_ANDROID_PASSIVE_OBSERVE_PARAM_DISABLE)) {
+    setObserveModeSuspended(false);
     const bool flag =
         (techValue & OBSERVE_MODE_TECH_COMMAND_SUPPORT_FLAG_FOR_ALL_TECH)
             ? true
@@ -305,7 +311,7 @@ int handleGetObserveModeStatus(uint16_t data_len, const uint8_t* p_data) {
   vector<uint8_t> response;
   response.push_back(0x00);
   response.push_back(
-      isObserveModeEnabled()
+      (isObserveModeEnabled() && !isObserveModeSuspended())
           ? NciDiscoveryCommandBuilderInstance.getCurrentObserveModeTechValue()
           : 0x00);
   phNxpNciHal_vendorSpecificCallback(p_data[NCI_OID_INDEX],

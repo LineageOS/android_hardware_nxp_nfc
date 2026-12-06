@@ -35,6 +35,8 @@
 #include <phTmlNfc.h>
 #include <sys/stat.h>
 
+#include <cerrno>
+#include <cinttypes>
 #include <thread>
 
 #include "NciDiscoveryCommandBuilder.h"
@@ -55,8 +57,6 @@
 #include "phNxpNciHal_WriterThread.h"
 #include "phNxpNciHal_extOperations.h"
 
-using android::base::StringPrintf;
-using android::base::WriteStringToFile;
 using std::vector;
 
 /*********************** Global Variables *************************************/
@@ -84,8 +84,8 @@ static uint8_t fw_download_success = 0;
 static bool config_access = false;
 static bool sIsHalOpenErrorRecovery = false;
 
-NfcWriter& nfcData = NfcWriter::getInstance();
-phNxpNciHal_ReaderThread& g_readerThread =
+static NfcWriter& nfcData = NfcWriter::getInstance();
+static phNxpNciHal_ReaderThread& g_readerThread =
     phNxpNciHal_ReaderThread::getInstance();
 phNxpNciHal_WriterThread& g_writerThread =
     phNxpNciHal_WriterThread::getInstance();
@@ -109,9 +109,11 @@ extern NFCSTATUS phNxpNciHal_enableDefaultUICC2SWPline(uint8_t uicc2_sel);
 extern void phNxpNciHal_conf_nfc_forum_mode();
 extern void phNxpNciHal_prop_conf_lpcd(bool enableLPCD);
 extern void phNxpNciHal_prop_conf_rssi();
+extern void phNxpNciHal_ext_check_unrecoverable_errors(uint8_t* p_ntf,
+                                                       uint16_t p_len);
 
 nfc_stack_callback_t* p_nfc_stack_cback_backup;
-phNxpNci_getCfg_info_t* mGetCfg_info = NULL;
+static phNxpNci_getCfg_info_t* mGetCfg_info = NULL;
 /* global variable to get FW version from NCI response or dl get version
  * response*/
 uint32_t wFwVerRsp;
@@ -127,7 +129,7 @@ uint8_t write_unlocked_status = NFCSTATUS_SUCCESS;
 uint8_t wFwUpdateReq = false;
 bool wRfUpdateReq = false;
 uint32_t timeoutTimerId = 0;
-bool nfc_debug_enabled = true;
+bool nfc_debug_enabled = false;
 PowerTrackerHandle gPowerTrackerHandle;
 WiredSeHandle* gWiredSeHandle;
 sem_t sem_reset_ntf_received;
@@ -135,22 +137,22 @@ sem_t sem_reset_ntf_received;
  *  If this flag is enabled, no need to send response to Upper layer */
 bool sendRspToUpperLayer = true;
 
-phNxpNciHal_Sem_t config_data;
+static phNxpNciHal_Sem_t config_data;
 
 phNxpNciClock_t phNxpNciClock = {0, {0}, false};
 
-phNxpNciRfSetting_t phNxpNciRfSet = {false, vector<uint8_t>{}};
+static phNxpNciRfSetting_t phNxpNciRfSet = {false, vector<uint8_t>{}};
 
-phNxpNciMwEepromArea_t phNxpNciMwEepromArea = {false, {0}};
+static phNxpNciMwEepromArea_t phNxpNciMwEepromArea = {false, {0}};
 
 volatile bool_t gsIsFirstHalMinOpen = true;
 volatile bool_t gsIsFwRecoveryRequired = false;
 
 void* RfFwRegionDnld_handle = NULL;
-fpVerInfoStoreInEeprom_t fpVerInfoStoreInEeprom = NULL;
+static fpVerInfoStoreInEeprom_t fpVerInfoStoreInEeprom = NULL;
 fpRegRfFwDndl_t fpRegRfFwDndl = NULL;
 fpPropConfCover_t fpPropConfCover = NULL;
-fpDoAntennaActivity_t fpDoAntennaActivity = NULL;
+static fpDoAntennaActivity_t fpDoAntennaActivity = NULL;
 
 /**************** local methods used in this file only ************************/
 static void phNxpNciHal_complete(NFCSTATUS status, phNxpNciHal_OpType_t opType);
@@ -164,6 +166,7 @@ static void phNxpNciHal_enable_i2c_fragmentation();
 static NFCSTATUS phNxpNciHal_get_mw_eeprom(void);
 static NFCSTATUS phNxpNciHal_set_mw_eeprom(void);
 static void phNxpNciHal_configureLxDebugMode();
+static void phNxpNciHal_updateCryptoConfig();
 static void phNxpNciHal_gpio_restore(phNxpNciHal_GpioInfoState state);
 static void phNxpNciHal_initialize_debug_enabled_flag();
 static void phNxpNciHal_initialize_mifare_flag();
@@ -240,8 +243,12 @@ static void phNxpNciHal_initialize_debug_enabled_flag() {
   if (len > 0) {
     // let Android property override .conf variable
     unsigned debug_enabled = 0;
-    const int ret = sscanf(valueStr, "%u", &debug_enabled);
-    if (ret) nfc_debug_enabled = (debug_enabled == 0) ? false : true;
+    char* endptr = nullptr;
+    errno = 0;
+    debug_enabled = std::strtoul(valueStr, &endptr, 10);
+    if (errno == 0 && endptr != valueStr) {
+      nfc_debug_enabled = (debug_enabled == 0) ? false : true;
+    }
   }
   NXPLOG_NCIHAL_D("nfc_debug_enabled : %d", nfc_debug_enabled);
 }
@@ -405,6 +412,8 @@ NFCSTATUS phNxpNciHal_fw_download(uint8_t seq_handler_offset,
     nxpncihal_ctrl.isCoreRstForFwDnld = true;
     /*NCI_RESET_CMD*/
     static uint8_t cmd_reset_nci_dwnld[] = {0x20, 0x00, 0x01, 0x80};
+    // Read pending should not be invoked after this
+    phTmlNfc_markLastCommand(cmd_reset_nci_dwnld, sizeof(cmd_reset_nci_dwnld));
     status = phNxpNciHal_send_ext_cmd(sizeof(cmd_reset_nci_dwnld),
                                       cmd_reset_nci_dwnld, &rsp_len, rsp);
     if (status != NFCSTATUS_SUCCESS) {
@@ -549,6 +558,7 @@ int phNxpNciHal_MinOpen() {
   unsigned long value = 0;
   sIsHalOpenErrorRecovery = false;
   setObserveModeFlag(false);
+  setObserveModeSuspended(false);
   NciDiscoveryCommandBuilderInstance.setObserveModePerTech(
       NCI_ANDROID_PASSIVE_OBSERVE_PARAM_DISABLE);
   NciDiscoveryCommandBuilderInstance.setRfDiscoveryReceived(false);
@@ -745,12 +755,34 @@ int phNxpNciHal_MinOpen() {
         phDnldNfc_ReSetHwDevHandle();
       }
     }
+
+    if (IS_CHIP_TYPE_EQ(pn560_v2)) {
+      long retlen = 0;
+      uint8_t* buffer = NULL;
+      long bufflen = 260;
+      buffer = (uint8_t*)malloc(bufflen * sizeof(uint8_t));
+      int isfound = GetNxpByteArrayValue(NAME_NXP_CRYPTO1_CARD_CONF,
+                                         (char*)buffer, bufflen, &retlen);
+      if (isfound > 0 && retlen > 0) {
+        nxpncihal_ctrl.isCrypto1Supported = true;
+        phNxpCryptoExtn_LibSetup();
+        phNxpCryptoExtn_checkVCInfoAndTakeBackup();
+      } else {
+        nxpncihal_ctrl.isCrypto1Supported = false;
+      }
+      if (buffer != NULL) {
+        free(buffer);
+        buffer = NULL;
+      }
+    }
+
   } else {
     NXPLOG_NCIHAL_E("Communication error, Need FW Recovery and Config Update");
     sIsHalOpenErrorRecovery = true;
     if (bVenResetRequired) {
-      if (NFCSTATUS_SUCCESS == phNxpNciHal_getChipInfoInFwDnldMode(true))
+      if (NFCSTATUS_SUCCESS == phNxpNciHal_getChipInfoInFwDnldMode(true)) {
         bIsNfccDlState = true;
+      }
     }
   }
 
@@ -920,39 +952,45 @@ int phNxpNciHal_fw_mw_ver_check() {
   switch (nfcFL.chipType) {
     case pn557:
       if ((rom_version == FW_MOBILE_ROM_VERSION_PN557) &&
-          (fw_maj_ver == FW_MOBILE_MAJOR_NUMBER_PN557))
+          (fw_maj_ver == FW_MOBILE_MAJOR_NUMBER_PN557)) {
         status = NFCSTATUS_SUCCESS;
+      }
       break;
     case pn80T:
       /* PN553 & PN80T have same rom & fw major version */
       [[fallthrough]];
     case pn553:
       if ((rom_version == FW_MOBILE_ROM_VERSION_PN553) &&
-          (fw_maj_ver == FW_MOBILE_MAJOR_NUMBER_PN553))
+          (fw_maj_ver == FW_MOBILE_MAJOR_NUMBER_PN553)) {
         status = NFCSTATUS_SUCCESS;
+      }
       break;
     case pn67T:
       /* PN551 & PN67T have same rom & fw major version */
       [[fallthrough]];
     case pn551:
       if ((rom_version == FW_MOBILE_ROM_VERSION_PN551) &&
-          (fw_maj_ver == FW_MOBILE_MAJOR_NUMBER_PN551))
+          (fw_maj_ver == FW_MOBILE_MAJOR_NUMBER_PN551)) {
         status = NFCSTATUS_SUCCESS;
+      }
       break;
     case sn100u:
       if ((rom_version == FW_MOBILE_ROM_VERSION_SN100U) &&
-          (fw_maj_ver == FW_MOBILE_MAJOR_NUMBER_SN100U))
+          (fw_maj_ver == FW_MOBILE_MAJOR_NUMBER_SN100U)) {
         status = NFCSTATUS_SUCCESS;
+      }
       break;
     case sn220u:
       if ((rom_version == FW_MOBILE_ROM_VERSION_SN220U) &&
-          (fw_maj_ver == FW_MOBILE_MAJOR_NUMBER_SN220U))
+          (fw_maj_ver == FW_MOBILE_MAJOR_NUMBER_SN220U)) {
         status = NFCSTATUS_SUCCESS;
+      }
       break;
     case sn300u:
       if ((rom_version == FW_MOBILE_ROM_VERSION_SN300U) &&
-          (fw_maj_ver == FW_MOBILE_MAJOR_NUMBER_SN300U))
+          (fw_maj_ver == FW_MOBILE_MAJOR_NUMBER_SN300U)) {
         status = NFCSTATUS_SUCCESS;
+      }
       break;
     default:
       status = NFCSTATUS_FAILED;
@@ -1167,6 +1205,8 @@ static void phNxpNciHal_read_complete(void* pContext,
       // Send the response to upper layer, if it is not handled by Nfc
       // extension library
       if (NFCSTATUS_EXTN_FEATURE_SUCCESS != extStatus) {
+        phNxpNciHal_ext_check_unrecoverable_errors(pInfo->pBuff,
+                                                   pInfo->wLength);
         phNxpNciHal_client_data_callback(pInfo->wLength, pInfo->pBuff);
       }
     }
@@ -1215,6 +1255,17 @@ void phNxpNciHal_client_data_callback(uint16_t rx_data_len,
     return;
   }
   NxpMfcReaderInstance.MfcNotifyOnAckReceived(p_rx_data);
+
+  if (rx_data_len >= 4 && p_rx_data[NCI_GID_INDEX] == NCI_PROP_NTF_GID &&
+      p_rx_data[NCI_OID_INDEX] == NCI_PROP_LX_NTF_OID) {
+    if (p_rx_data[NCI_MSG_INDEX_FOR_FEATURE] ==
+        NCI_ANDROID_OBSERVER_MODE_SUSPEND) {
+      setObserveModeSuspended(true);
+    } else if (p_rx_data[NCI_MSG_INDEX_FOR_FEATURE] ==
+               NCI_ANDROID_OBSERVER_MODE_RESUME) {
+      setObserveModeSuspended(false);
+    }
+  }
 
   if (isObserveModeEnabled() && p_rx_data[NCI_GID_INDEX] == NCI_PROP_NTF_GID &&
       p_rx_data[NCI_OID_INDEX] == NCI_PROP_LX_NTF_OID) {
@@ -1473,9 +1524,10 @@ int phNxpNciHal_core_initialized(uint16_t core_init_rsp_params_len,
 
   if (IS_CHIP_TYPE_GE(sn100u)) {
     num = 0;
-    if ((GetNxpNumValue(NAME_NXP_CE_SUPPORT_IN_NFC_OFF_PHONE_OFF, &num,
-                        sizeof(num))) &&
-        (IS_CHIP_TYPE_EQ(sn220u) || IS_CHIP_TYPE_EQ(sn300u))) {
+    if (GetNxpNumValue(NAME_NXP_CE_SUPPORT_IN_NFC_OFF_PHONE_OFF, &num,
+                       sizeof(num)) &&
+        (IS_CHIP_TYPE_EQ(sn220u) || IS_CHIP_TYPE_EQ(sn300u) ||
+         IS_CHIP_TYPE_EQ(pn560) || IS_CHIP_TYPE_EQ(pn560_v2))) {
       if (num == ENABLE_T4T_CE) enable_ce_in_phone_off = num;
     }
     mEEPROM_info.buffer = &enable_ce_in_phone_off;
@@ -1605,8 +1657,9 @@ int phNxpNciHal_core_initialized(uint16_t core_init_rsp_params_len,
     /*Select UICC2/UICC3 SWP line from config param*/
     if (GetNxpNumValue(NAME_NXP_DEFAULT_UICC2_SELECT,
                        static_cast<void*>(&retlen), sizeof(retlen))) {
-      if (retlen > 0)
+      if (retlen > 0) {
         phNxpNciHal_enableDefaultUICC2SWPline(static_cast<uint8_t>(retlen));
+      }
     }
     status = phNxpNciHal_setExtendedFieldMode();
     if (status != NFCSTATUS_SUCCESS &&
@@ -1703,9 +1756,9 @@ int phNxpNciHal_core_initialized(uint16_t core_init_rsp_params_len,
   if (IS_CHIP_TYPE_GE(sn100u) && isNxpConfigModified()) {
     // Reset the exit-frame data whenever the configuration value is set to 0.
     uint8_t no_of_exit_frames_supported = 0x00;
-    bool isFound = GetNxpNumValue(NAME_NXP_NUMBER_OF_EXIT_FRAMES_SUPPORTED,
-                                  &no_of_exit_frames_supported,
-                                  sizeof(no_of_exit_frames_supported));
+    const bool isFound = GetNxpNumValue(
+        NAME_NXP_NUMBER_OF_EXIT_FRAMES_SUPPORTED, &no_of_exit_frames_supported,
+        sizeof(no_of_exit_frames_supported));
     if (isFound && no_of_exit_frames_supported == 0x00) {
       uint8_t reset_exit_frames[] = {0x2F, 0x0C, 0x05, 0x06,
                                      0x00, 0x00, 0x00, 0x00};
@@ -1944,7 +1997,7 @@ int phNxpNciHal_core_initialized(uint16_t core_init_rsp_params_len,
   if (isfound && retlen > 0) {
     // Convert annotation data to broadcast poll command format
     vector<uint8_t> convertedCommand =
-        covertAnnotationToBrodcastPollCommand(retlen, buffer);
+        convertAnnotationToBroadcastPollCommand(retlen, buffer);
 
     const NFCSTATUS broadcastPollCmdStatus = phNxpNciHal_send_ext_cmd(
         convertedCommand.size(), convertedCommand.data(), &rsp_len, rsp);
@@ -1965,6 +2018,21 @@ int phNxpNciHal_core_initialized(uint16_t core_init_rsp_params_len,
     if (silentModeCmdStatus != NFCSTATUS_SUCCESS) {
       NXPLOG_NCIHAL_E("NXP_SILENT_MODE_FLAG Command failed");
     }
+  }
+
+  if (nxpncihal_ctrl.felica_filter_not_required) {
+    phNxpLog_enableLxLogging();
+    uint8_t enableAllTypeFFelica[] = {0x2F, 0x48, 0x02, 0x01, 0x01};
+    const NFCSTATUS enableAllTypeFFelicaStatus = phNxpNciHal_send_ext_cmd(
+        sizeof(enableAllTypeFFelica), enableAllTypeFFelica, &rsp_len, rsp);
+    if (enableAllTypeFFelicaStatus != NFCSTATUS_SUCCESS) {
+      NXPLOG_NCIHAL_E("enableAllTypeFFelicaStatus Command failed");
+    }
+  }
+
+  if (nxpncihal_ctrl.isCrypto1Supported) {
+    phNxpNciHal_updateCryptoConfig();
+    phNxpCryptoExtn_checkAndRestoreVc();
   }
 
   if (buffer) {
@@ -2113,6 +2181,7 @@ int phNxpNciHal_close(bool bShutdown) {
   uint8_t cmd_ce_in_phone_off_pn557[] = {0x20, 0x02, 0x05, 0x01,
                                          0xA0, 0x07, 0x01, 0x02};
   uint8_t cmd_system_set_service_status[] = {0x2F, 0x01, 0x01, 0x00};
+  uint8_t cmd_ese_nfcee_power_on[] = {0x22, 0x03, 0x02, 0xC0, 0x01};
   uint8_t length = 0;
   uint8_t numPrms = 0;
   uint8_t ptr = 4;
@@ -2157,6 +2226,14 @@ int phNxpNciHal_close(bool bShutdown) {
   if (sem_val == 0) {
     sem_post(&(nxpncihal_ctrl.syncSpiNfc));
   }
+  if ((IS_CHIP_TYPE_GE(sn100u)) &&
+      (IS_CHIP_TYPE_NE(pn560) || IS_CHIP_TYPE_EQ(pn560_v2))) {
+    status = phNxpNciHal_send_ext_cmd(sizeof(cmd_ese_nfcee_power_on),
+                                      cmd_ese_nfcee_power_on, &rsp_len, rsp);
+    if (status != NFCSTATUS_SUCCESS) {
+      NXPLOG_NCIHAL_E("CMD_ESE_NFCEEE_POWER_ON: Failed");
+    }
+  }
   /**
    * @brief In case of chipset greater than or equal to SN110,
    * If Chipset is SN300 &
@@ -2171,11 +2248,14 @@ int phNxpNciHal_close(bool bShutdown) {
    */
   if (!bShutdown && phNxpNciHal_getULPDetFlag() == false) {
     if ((IS_CHIP_TYPE_GE(sn100u) && IS_CHIP_TYPE_L(sn300u) &&
-         !IS_CHIP_TYPE_EQ(sn220u)) ||
-        ((IS_CHIP_TYPE_EQ(sn220u) || IS_CHIP_TYPE_EQ(sn300u)) &&
+         !IS_CHIP_TYPE_EQ(sn220u) &&
+         !(IS_CHIP_TYPE_EQ(pn560) || IS_CHIP_TYPE_EQ(pn560_v2))) ||
+        ((IS_CHIP_TYPE_EQ(sn220u) || IS_CHIP_TYPE_EQ(sn300u) ||
+          IS_CHIP_TYPE_EQ(pn560) || IS_CHIP_TYPE_EQ(pn560_v2)) &&
          (GetNxpNumValue(NAME_NXP_CE_SUPPORT_IN_NFC_OFF_PHONE_OFF, &num,
                          sizeof(num))) &&
          ((num == NXP_PHONE_OFF_NFC_OFF_CE_NOT_SUPPORTED) ||
+          (num == NXP_PHONE_OFF_NFC_OFF_CE_SUPPORTED) ||
           (num == NXP_PHONE_OFF_NFC_OFF_T4T_CE_SUPPORTED)))) {
       if (num == NXP_PHONE_OFF_NFC_OFF_CE_NOT_SUPPORTED) {
         status = phNxpNciHal_send_ext_cmd(sizeof(cmd_ce_in_phone_off),
@@ -2264,6 +2344,11 @@ close_and_return:
   }
   if (phNxpNciHal_getULPDetFlag() == false) {
     do {
+      if (IS_CHIP_TYPE_L(sn220u)) {
+        // For chiptype < sn220u CORE_RESET will be last command,
+        // For chiptype >= sn220u set service status will be last command
+        phTmlNfc_markLastCommand(cmd_reset_nci, sizeof(cmd_reset_nci));
+      }
       status = phNxpNciHal_send_ext_cmd(sizeof(cmd_reset_nci), cmd_reset_nci,
                                         &rsp_len, rsp);
       if (status == NFCSTATUS_SUCCESS) {
@@ -2290,6 +2375,8 @@ close_and_return:
       if (phNxpNciHal_enableTmlRead() != NFCSTATUS_PENDING) {
         NXPLOG_NCIHAL_E("%s Failed to keep the read as pending", __FUNCTION__);
       }
+      phTmlNfc_markLastCommand(cmd_system_set_service_status,
+                               sizeof(cmd_system_set_service_status));
       status = phNxpNciHal_send_ext_cmd(sizeof(cmd_system_set_service_status),
                                         cmd_system_set_service_status, &rsp_len,
                                         rsp);
@@ -2325,6 +2412,11 @@ close_and_return:
     NXPLOG_NCIHAL_D("phNxpNciHal_close - phOsalNfc_DeInit completed");
   }
   NXPLOG_NCIHAL_D("phNxpNciHal_close Closing extension library");
+
+  if (nxpncihal_ctrl.isCrypto1Supported) {
+    phNxpCryptoExtn_LibClose();
+  }
+
   phNxpExtn_LibClose();
   nxpncihal_ctrl.p_nfc_stack_cback = NULL;
   nxpncihal_ctrl.p_nfc_stack_data_cback = NULL;
@@ -2414,7 +2506,7 @@ void phNxpNciHal_configDiscIdle(void) {
   uint8_t cmd_disable_disc[] = {0x21, 0x06, 0x01, 0x00};
   if ((GetNxpNumValue(NAME_NXP_SYSTEM_POWER_TRACE_POLL_DURATION, &num,
                       sizeof(num)))) {
-    if ((uint8_t)num > 0) {
+    if (static_cast<uint8_t>(num) > 0) {
       status = phNxpNciHal_send_ext_cmd(sizeof(cmd_disable_disc),
                                         cmd_disable_disc, &rsp_len, rsp);
       if (status != NFCSTATUS_SUCCESS) {
@@ -2528,7 +2620,7 @@ int phNxpNciHal_configDiscShutdown(void) {
  * Returns          void.
  *
  ******************************************************************************/
-void phNxpNciHal_notify_i2c_fragmentation(void) {
+static void phNxpNciHal_notify_i2c_fragmentation(void) {
   if (nxpncihal_ctrl.p_nfc_stack_cback != NULL) {
     /*inform libnfc-nci that i2c fragmentation is enabled/disabled */
     (*nxpncihal_ctrl.p_nfc_stack_cback)(HAL_NFC_ENABLE_I2C_FRAGMENTATION_EVT,
@@ -2717,7 +2809,7 @@ static void phNxpNciHal_nfccClockCfgRead(void) {
  * Returns          encoded form of clock source
  *
  *****************************************************************************/
-int phNxpNciHal_determineConfiguredClockSrc() {
+static int phNxpNciHal_determineConfiguredClockSrc() {
   uint8_t param_clock_src = CLK_SRC_PLL;
   if (nxpprofile_ctrl.bClkSrcVal == CLK_SRC_PLL) {
     if (IS_CHIP_TYPE_EQ(pn553)) {
@@ -2746,10 +2838,11 @@ int phNxpNciHal_determineConfiguredClockSrc() {
       param_clock_src |= 0x0B;
     } else {
       NXPLOG_NCIHAL_E("Wrong clock freq, send default PLL@19.2MHz");
-      if (IS_CHIP_TYPE_L(sn100u))
+      if (IS_CHIP_TYPE_L(sn100u)) {
         param_clock_src = 0x11;
-      else
+      } else {
         param_clock_src = 0x01;
+      }
     }
   } else if (nxpprofile_ctrl.bClkSrcVal == CLK_SRC_XTAL) {
     param_clock_src = 0x08;
@@ -2769,7 +2862,7 @@ int phNxpNciHal_determineConfiguredClockSrc() {
  * Returns          encoded form of clock source
  *
  *****************************************************************************/
-int phNxpNciHal_determineClockDelayRequest(uint8_t nfcc_cfg_clock_src) {
+static int phNxpNciHal_determineClockDelayRequest(uint8_t nfcc_cfg_clock_src) {
   unsigned long num = 0;
   int isfound = 0;
   uint8_t nfcc_clock_delay_req = 0;
@@ -2831,7 +2924,7 @@ NFCSTATUS phNxpNciHal_nfccClockCfgApply(void) {
   uint8_t nfcc_cfg_clock_src, nfcc_cur_clock_src;
   uint8_t nfcc_clock_set_needed;
   uint8_t nfcc_clock_delay_req;
-  static uint8_t* get_clock_cmd;
+  uint8_t* get_clock_cmd;
   uint8_t get_clck_cmd[] = {0x20, 0x03, 0x07, 0x03, 0xA0,
                             0x02, 0xA0, 0x03, 0xA0, 0x04};
   uint8_t get_clck_cmd_sn100[] = {0x20, 0x03, 0x03, 0x01, 0xA0, 0x11};
@@ -3815,8 +3908,34 @@ NFCSTATUS phNxpNciHal_send_get_cfgs() {
 void phNxpNciHal_configFeatureList(uint8_t* init_rsp, uint16_t rsp_len) {
   nxpncihal_ctrl.chipType = pConfigFL->processChipType(init_rsp, rsp_len);
   const tNFC_chipType chipType = nxpncihal_ctrl.chipType;
+  uint8_t isNxpNfcFLxNotifications = 0;
+
+  bool isNxpNfcFLxNotificationsFound =
+      GetNxpNumValue(NAME_NXP_NFC_F_LX_NOTIFICATION, &isNxpNfcFLxNotifications,
+                     sizeof(isNxpNfcFLxNotifications));
+
+  if (IS_CHIP_TYPE_GE(sn220u) && isNxpNfcFLxNotificationsFound &&
+      isNxpNfcFLxNotifications) {
+    const uint8_t modelId = pConfigFL->getModelIdFromNciRsp(init_rsp, rsp_len);
+
+    unsigned long corePropSystemConfigVal = 0;
+    const bool isNxpCorePropSystemConfigFound = GetNxpNumValue(
+        NAME_NXP_CORE_PROP_SYSTEM_DEBUG, &corePropSystemConfigVal,
+        sizeof(corePropSystemConfigVal));
+
+    if (!(modelId & LX_DEBUG_FELICA_MODEL_FLAG) &&
+        isNxpCorePropSystemConfigFound &&
+        ((corePropSystemConfigVal & LX_DEBUG_FELICA_SYS_CODE_FLAG) ||
+         (corePropSystemConfigVal & LX_DEBUG_FELICA_RF_FLAG))) {
+      NXPLOG_NCIHAL_D("%s Felica filter not required", __func__);
+      nxpncihal_ctrl.felica_filter_not_required = true;
+    } else {
+      nxpncihal_ctrl.felica_filter_not_required = false;
+    }
+  }
   bool is4KFragmentSupported = false;
-  NXPLOG_NCIHAL_D("%s chipType = %s", __func__, pConfigFL->product[chipType]);
+  NXPLOG_NCIHAL_D("%s chipType = %s", __func__,
+                  pConfigFL->getProductName(nfcFL.chipType));
   CONFIGURE_FEATURELIST(chipType);
   if (IS_CHIP_TYPE_EQ(sn300u)) {
     if (!GetNxpNumValue(NAME_NXP_4K_FWDNLD_SUPPORT, &is4KFragmentSupported,
@@ -3871,15 +3990,22 @@ void phNxpNciHal_configureLxDebugMode() {
   uint16_t rsp_len = 0;
 
   char valueStr[PROPERTY_VALUE_MAX] = {0};
-  int len = property_get("persist.vendor.nfc.nxp.lx_debug_mask", valueStr, "");
+  const int len =
+      property_get("persist.vendor.nfc.nxp.lx_debug_mask", valueStr, "");
   if (len > 0) {
-    if (sscanf(valueStr, "%lx", &prop_val) == 1) {
+    char* endptr = nullptr;
+    errno = 0;
+    prop_val = std::strtoull(valueStr, &endptr, 16);
+    if (errno == 0 && endptr != valueStr) {
       prop_found = true;
     }
   }
 
   config_found = GetNxpNumValue(NAME_NXP_CORE_PROP_SYSTEM_DEBUG, &config_val,
                                 sizeof(config_val));
+
+  // Enable L1 logs when nfc.debug_enabled property is enabled
+  if (nfc_debug_enabled) lx_debug_cfg = 0x2017;
 
   if (prop_found) {
     lx_debug_cfg |= prop_val;
@@ -3923,6 +4049,82 @@ void phNxpNciHal_configureLxDebugMode() {
   if (status != NFCSTATUS_SUCCESS) {
     NXPLOG_NCIHAL_E("Set lxDebug config failed");
   }
+}
+
+void phNxpNciHal_updateCryptoConfig() {
+  unsigned long num = 0;
+  // uint8_t buffer[sizeof(num)];
+  uint8_t rsp[PHNCI_MAX_DATA_LEN] = {0};
+  uint16_t rsp_len = 0;
+
+  long bufflen = 260;
+  uint8_t* buffer = NULL;
+
+  if (IS_CHIP_TYPE_NE(pn560_v2)) {
+    NXPLOG_NCIHAL_D("%s: feature is not supported", __func__);
+    return;
+  }
+  vector<uint8_t> cmd_get_transparent_timeout = {0x20, 0x03, 0x03,
+                                                 0x01, 0xA1, 0x17};
+  vector<uint8_t> cmd_set_transparent_timeout = {0x20, 0x02, 0x06, 0x01, 0xA1,
+                                                 0x17, 0x02, 0x00, 0x00};
+
+  if (NFCSTATUS_SUCCESS !=
+      phNxpNciHal_send_ext_cmd(cmd_get_transparent_timeout.size(),
+                               &cmd_get_transparent_timeout[0], &rsp_len,
+                               rsp)) {
+    NXPLOG_NCIHAL_E("%s: failed!! Line:%d", __func__, __LINE__);
+    return;
+  }
+
+  if ((rsp_len <= 9) || (NFCSTATUS_SUCCESS != rsp[3])) {
+    NXPLOG_NCIHAL_E("%s: failed!! Line:%d", __func__, __LINE__);
+    return;
+  }
+
+  if (!GetNxpNumValue(NAME_NXP_CRYPTO1_TRANSPARENT_TIMEOUT_VALUE, &num,
+                      sizeof(num)))
+    num = CRYPTO1_TRANSPARENT_DEFAULT_TIMEOUT_VALUE;
+
+  // Update last two bytes with num (little-endian)
+  cmd_set_transparent_timeout[7] = static_cast<uint8_t>(num & 0xFF);
+  cmd_set_transparent_timeout[8] = static_cast<uint8_t>((num >> 8) & 0xFF);
+
+  if ((rsp[8] != cmd_set_transparent_timeout[7]) ||
+      (rsp[9] != cmd_set_transparent_timeout[8])) {
+    if (NFCSTATUS_SUCCESS !=
+        phNxpNciHal_send_ext_cmd(cmd_set_transparent_timeout.size(),
+                                 &cmd_set_transparent_timeout[0], &rsp_len,
+                                 rsp)) {
+      NXPLOG_NCIHAL_E("%s: failed!! Line:%d", __func__, __LINE__);
+      return;
+    }
+  }
+
+  buffer = (uint8_t*)malloc(bufflen * sizeof(uint8_t));
+  if (NULL == buffer) {
+    return;
+  }
+
+  long retlen = 0;
+  bool isfound = GetNxpByteArrayValue(NAME_NXP_CRYPTO1_CARD_CONF, (char*)buffer,
+                                      bufflen, &retlen);
+  if (isfound > 0 && retlen > 0) {
+    NXPLOG_NCIHAL_D("Configure NXP_CRYPTO1_CARD_CONF");
+    NFCSTATUS status = phNxpNciHal_send_ext_cmd(retlen, buffer, &rsp_len, rsp);
+    if (status != NFCSTATUS_SUCCESS) {
+      NXPLOG_NCIHAL_E("NXP_CRYPTO1_CARD_CONF failed");
+    }
+  } else {
+    NXPLOG_NCIHAL_D("Configure NXP_CRYPTO1_CARD_CONF is not set");
+  }
+
+  if (buffer) {
+    free(buffer);
+    buffer = NULL;
+  }
+
+  return;
 }
 
 /*******************************************************************************

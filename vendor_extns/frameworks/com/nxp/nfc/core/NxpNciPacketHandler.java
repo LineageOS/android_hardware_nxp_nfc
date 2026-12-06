@@ -1,5 +1,5 @@
 /*
- * Copyright 2024-2025 NXP
+ * Copyright 2024-2026 NXP
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -44,7 +44,7 @@ public class NxpNciPacketHandler {
 
     private static final String TAG = "NxpNciPacketHandler";
 
-    private static NxpNciPacketHandler sNxpNciPacketHandler;
+    private static volatile NxpNciPacketHandler sNxpNciPacketHandler;
 
     private NfcAdapter mNfcAdapter;
     private final Map<INxpNfcNtfHandler, Executor> mCallbackMap =
@@ -67,7 +67,14 @@ public class NxpNciPacketHandler {
 
     public static NxpNciPacketHandler getInstance(NfcAdapter nfcAdapter) {
       if (sNxpNciPacketHandler == null) {
-        sNxpNciPacketHandler = new NxpNciPacketHandler(nfcAdapter);
+        synchronized (NxpNciPacketHandler.class) {
+          if (sNxpNciPacketHandler == null) {
+            sNxpNciPacketHandler = new NxpNciPacketHandler(nfcAdapter);
+          }
+        }
+      }
+      if (sNxpNciPacketHandler == null) {
+        NxpNfcLogger.e(TAG, "getInstance: sNxpNciPacketHandler is null");
       }
       return sNxpNciPacketHandler;
     }
@@ -106,6 +113,10 @@ public class NxpNciPacketHandler {
 
     public void
     unregisterNtfCallback(@NonNull INxpNfcNtfHandler nxpNfcNtfHandler) {
+      if (nxpNfcNtfHandler == null) {
+        NxpNfcLogger.e(TAG, "unregisterNtfCallback: nxpNfcNtfHandler is null");
+        throw new IllegalArgumentException("nxpNfcNtfHandler is null");
+      }
       synchronized(NxpNciPacketHandler.this) {
         if (mCallbackMap.containsKey(nxpNfcNtfHandler))
           mCallbackMap.remove(nxpNfcNtfHandler);
@@ -128,50 +139,59 @@ public class NxpNciPacketHandler {
      * @param payload
      * @return response byte array
      */
-    public synchronized byte[] sendVendorNciMessage(int gid, int oid, byte[] payload) {
-        NxpNfcLogger.d(TAG,
-                    "sendVendorNciMessage API  gid: " + gid
-                        + ", oid: " + oid + ", " + NxpNfcUtils.toHexString(payload));
-        int status = NfcAdapter.SEND_VENDOR_NCI_STATUS_FAILED;
-        try {
-            if (mNfcAdapter != null) {
-                synchronized(NxpNciPacketHandler.this) {
-                    if (mCallbackMap.isEmpty() || !isCallbackRegistered) {
-                        NxpNfcLogger.d(TAG, "registerNfcVendorNciCallback");
-                        mNfcAdapter.registerNfcVendorNciCallback(
-                                NTF_CALLBACK_EXECUTOR, mNfcVendorNciCallback);
-                        isCallbackRegistered = true;
-                    }
-                }
-                if (mIsSubGidCheckReq) {
-                    mCurrentCmdSubGidOid = payload[0];
-                }
-                mResCountDownLatch = new CountDownLatch(1);
-                status = mNfcAdapter.sendVendorNciMessage(NfcAdapter.MESSAGE_TYPE_COMMAND,
-                            gid, oid, payload);
-                if (status != NfcAdapter.SEND_VENDOR_NCI_STATUS_SUCCESS) {
-                    mVendorNciRsp = new byte[] { (byte) status };
-                    NxpNfcLogger.e(TAG, "sendVendorNciMessage: error " + status);
-                } else {
-                    if (!mResCountDownLatch.await(NxpNfcConstants.SEND_RAW_WAIT_TIME_OUT_VAL,
-                                            TimeUnit.MILLISECONDS)) {
-                        NxpNfcLogger.d(TAG, "sendVendorNciMessage: error in wait " + status);
-                        mVendorNciRsp = new byte[] { (byte) NxpNfcConstants.TIMEOUT_ERR_CODE };
-                    }
-                }
-                synchronized(NxpNciPacketHandler.this) {
-                    if (mCallbackMap.isEmpty() && isCallbackRegistered) {
-                        NxpNfcLogger.d(TAG, "unRegisterNfcVendorNciCallback");
-                        mNfcAdapter.unregisterNfcVendorNciCallback(mNfcVendorNciCallback);
-                        isCallbackRegistered = false;
-                    }
-                }
+    public synchronized byte[] sendVendorNciMessage(int MsgTypePbfGid, int oid, byte[] payload) {
+      if (payload == null) {
+        NxpNfcLogger.e(TAG, "sendVendorNciMessage: payload is null");
+        return new byte[] {(byte) NfcAdapter.SEND_VENDOR_NCI_STATUS_FAILED};
+      }
+      if (!((MsgTypePbfGid >= 0) && (oid >= 0))) {
+        NxpNfcLogger.e(TAG, "Invalid NCI params MsgTypePbfGid: " + MsgTypePbfGid + ", oid: " + oid);
+        return new byte[] {(byte) NfcAdapter.SEND_VENDOR_NCI_STATUS_FAILED};
+      }
+      NxpNfcLogger.d(TAG,
+          "sendVendorNciMessage API  gid: " + MsgTypePbfGid + ", oid: " + oid + ", "
+              + NxpNfcUtils.toHexString(payload));
+      int status = NfcAdapter.SEND_VENDOR_NCI_STATUS_FAILED;
+      try {
+        if (mNfcAdapter != null) {
+          synchronized (NxpNciPacketHandler.this) {
+            if (mCallbackMap.isEmpty() || !isCallbackRegistered) {
+              NxpNfcLogger.d(TAG, "registerNfcVendorNciCallback");
+              mNfcAdapter.registerNfcVendorNciCallback(
+                  NTF_CALLBACK_EXECUTOR, mNfcVendorNciCallback);
+              isCallbackRegistered = true;
             }
-        } catch (Exception e) {
-            NxpNfcLogger.e(TAG, "Error while calling sendVendorNciMessage()");
-            mVendorNciRsp = new byte[] { (byte) NfcAdapter.SEND_VENDOR_NCI_STATUS_FAILED };
+          }
+          if (mIsSubGidCheckReq) {
+            mCurrentCmdSubGidOid = payload[0];
+          }
+          mResCountDownLatch = new CountDownLatch(1);
+          status = mNfcAdapter.sendVendorNciMessage(
+              NfcAdapter.MESSAGE_TYPE_COMMAND, MsgTypePbfGid, oid, payload);
+          if (status != NfcAdapter.SEND_VENDOR_NCI_STATUS_SUCCESS) {
+            mVendorNciRsp = new byte[] {(byte) status};
+            NxpNfcLogger.e(TAG, "sendVendorNciMessage: error " + status);
+          } else {
+            if (!mResCountDownLatch.await(
+                    NxpNfcConstants.SEND_RAW_WAIT_TIME_OUT_VAL, TimeUnit.MILLISECONDS)) {
+              NxpNfcLogger.d(TAG, "sendVendorNciMessage: error in wait " + status);
+              mVendorNciRsp = new byte[] {(byte) NxpNfcConstants.TIMEOUT_ERR_CODE};
+            }
+          }
+          synchronized (NxpNciPacketHandler.this) {
+            if (mCallbackMap.isEmpty() && isCallbackRegistered) {
+              NxpNfcLogger.d(TAG, "unRegisterNfcVendorNciCallback");
+              mNfcAdapter.unregisterNfcVendorNciCallback(mNfcVendorNciCallback);
+              isCallbackRegistered = false;
+            }
+          }
         }
-        return mVendorNciRsp;
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        NxpNfcLogger.e(TAG, "Error while calling sendVendorNciMessage()");
+        mVendorNciRsp = new byte[] {(byte) NfcAdapter.SEND_VENDOR_NCI_STATUS_FAILED};
+      }
+      return mVendorNciRsp != null ? mVendorNciRsp.clone() : null;
     }
 
     /**

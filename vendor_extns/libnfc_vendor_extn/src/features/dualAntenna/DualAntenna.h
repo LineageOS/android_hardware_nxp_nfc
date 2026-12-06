@@ -29,7 +29,7 @@
 #include <vector>
 
 struct DualAntennaContext {
-  /*DualAntenna freature presence in the device*/
+  /*DualAntenna feature presence in the device*/
   bool mDualAntennaFeature;
   /*DualAntenna feature request*/
   bool mDualAntennaRequest;
@@ -157,6 +157,19 @@ public:
    */
   NFCSTATUS sendConDiscParamCmd();
 
+  /**
+   * @brief Determines whether the received NCI message is a
+   *        valid dual antenna Notification.
+   *
+   * @param[in] dataLen Length of the received NCI data buffer.
+   * @param[in] pData   Pointer to the received NCI data buffer.
+   *
+   * @return true  If the message is identified as a valid
+   *               NCI Generic Information Notification.
+   * @return false Otherwise.
+   */
+  bool isValidDualAntennaNtf(uint16_t dataLen, uint8_t* pData);
+
   constexpr static uint8_t DUAL_ANTENNA_SUB_GID_OID = 0x40;
 
 private:
@@ -165,8 +178,8 @@ private:
   DualAntennaContext mDualAntennaContext;
   constexpr static uint8_t DUAL_ANTENNA_FEATURE_SUPPORTED = 0x01;
   constexpr static uint8_t NCI_PROP_RSP_VAL = 0x4F;
-  constexpr static uint8_t DUAL_ANTENNA_PAYLOAD_TWO_LEN = 0x02;
-  constexpr static uint8_t DUAL_ANTENNA_GET_DISC_PAYLOAD_TWO_LEN = 0x03;
+  constexpr static uint8_t DUAL_ANTENNA_TWO_PAYLOAD_LEN = 0x02;
+  constexpr static uint8_t DUAL_ANTENNA_TWO_GET_DISC_PAYLOAD_LEN = 0x03;
   constexpr static uint8_t DUAL_ANTENNA_FOLDABLE = 0X03;
   constexpr static uint8_t RESPONSE_STATUS_OK = 0x00;
   constexpr static uint8_t RESPONSE_STATUS_FAILED = 0x01;

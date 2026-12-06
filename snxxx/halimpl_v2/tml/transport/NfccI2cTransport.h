@@ -1,6 +1,6 @@
 /******************************************************************************
  *
- *  Copyright 2020-2023, 2025 NXP
+ *  Copyright 2020-2023, 2025-2026 NXP
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -69,10 +69,16 @@ class NfccI2cTransport : public NfccTransport {
  private:
   bool_t bFwDnldFlag = false;
   sem_t mTxRxSemaphore;
+  int mHandle = 0;
 
  public:
+  int getHandle() const { return mHandle; }
+  void setHandle(int h) {
+    pthread_mutex_lock(&mMutex);
+    mHandle = h;
+    pthread_mutex_unlock(&mMutex);
+  }
   pthread_mutex_t mMutex = PTHREAD_MUTEX_INITIALIZER;
-  int mHandle = 0;
   /*****************************************************************************
   **
   ** Function         Close

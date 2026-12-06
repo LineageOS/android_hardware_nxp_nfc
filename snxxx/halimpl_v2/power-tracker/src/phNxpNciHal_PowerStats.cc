@@ -13,8 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#include <aidl/android/vendor/powerstats/BnPixelStateResidencyCallback.h>
-#include <aidl/android/vendor/powerstats/IPixelStateResidencyProvider.h>
+#include <aidl/android/hardware/power/stats/BnPowerStats.h>
 #include <android/binder_manager.h>
 #include <android/binder_process.h>
 #include <phNxpNciHal_PowerStats.h>
@@ -22,74 +21,129 @@
 #include "NfcProperties.sysprop.h"
 
 using namespace vendor::nfc::nxp;
+using ::aidl::android::hardware::power::stats::BnPowerStats;
+using ::aidl::android::hardware::power::stats::Channel;
+using ::aidl::android::hardware::power::stats::EnergyConsumer;
+using ::aidl::android::hardware::power::stats::EnergyConsumerResult;
+using ::aidl::android::hardware::power::stats::EnergyMeasurement;
+using ::aidl::android::hardware::power::stats::IPowerStats;
+using ::aidl::android::hardware::power::stats::PowerEntity;
+using ::aidl::android::hardware::power::stats::State;
 using ::aidl::android::hardware::power::stats::StateResidency;
-using ::aidl::android::vendor::powerstats::BnPixelStateResidencyCallback;
-using ::aidl::android::vendor::powerstats::IPixelStateResidencyCallback;
-using ::aidl::android::vendor::powerstats::IPixelStateResidencyProvider;
+using ::aidl::android::hardware::power::stats::StateResidencyResult;
 using ::ndk::ScopedAStatus;
-using ::ndk::SpAIBinder;
 using std::vector;
 
 /******************* Constants *****************************************/
-const char* kPowerStatsSrvName = "power.stats-vendor";
-const char* kPowerEntityName = "Nfc";
+const std::string kPowerStatsInstanceName =
+    std::string() + IPowerStats::descriptor + "/nxp_nfc";
 
-/**
- * Class implements power state residency callback.
- *
- * power.stats-vendor service will invoke getStateResidency callback
- * periodically for fetching current value of cached power data for each Nfc
- * state.
- */
-class NfcStateResidencyCallback : public BnPixelStateResidencyCallback {
+class NfcPowerStats : public BnPowerStats {
  public:
-  NfcStateResidencyCallback() {
-    NXPLOG_NCIHAL_I("%s: descriptor = %s", __func__, descriptor);
+  NfcPowerStats() {
+    PowerEntity nfcEntity;
+    nfcEntity.id = 0;
+    nfcEntity.name = "Nfc";
+
+    State standbyState;
+    standbyState.id = STANDBY;
+    standbyState.name = "STANDBY";
+    nfcEntity.states.push_back(standbyState);
+
+    State ulpdetState;
+    ulpdetState.id = ULPDET;
+    ulpdetState.name = "ULPDET";
+    nfcEntity.states.push_back(ulpdetState);
+
+    State activeState;
+    activeState.id = ACTIVE;
+    activeState.name = "ACTIVE";
+    nfcEntity.states.push_back(activeState);
+
+    mPowerEntities.push_back(nfcEntity);
   }
-  /**
-   * Returns current state residency data for all Nfc states.
-   */
-  virtual ScopedAStatus getStateResidency(
-      vector<StateResidency>* stateResidency) {
-    if (stateResidency == nullptr) {
-      return ScopedAStatus::fromServiceSpecificErrorWithMessage(
-          NFCSTATUS_INVALID_PARAMETER, "Invalid Param");
-    }
-    stateResidency->resize(MAX_STATES);
 
-    NXPLOG_NCIHAL_I("%s: Returning state residency data", __func__);
-
-    // STANDBY
-    (*stateResidency)[STANDBY].id = STANDBY;
-    (*stateResidency)[STANDBY].totalTimeInStateMs =
-        NfcProps::standbyStateTick().value_or(0) * STEP_TIME_MS;
-    (*stateResidency)[STANDBY].totalStateEntryCount =
-        NfcProps::standbyStateEntryCount().value_or(0);
-    (*stateResidency)[STANDBY].lastEntryTimestampMs = 0;
-    // ULPDET
-    (*stateResidency)[ULPDET].id = ULPDET;
-    (*stateResidency)[ULPDET].totalTimeInStateMs =
-        NfcProps::ulpdetStateTick().value_or(0) * STEP_TIME_MS;
-    (*stateResidency)[ULPDET].totalStateEntryCount =
-        NfcProps::ulpdetStateEntryCount().value_or(0);
-    (*stateResidency)[ULPDET].lastEntryTimestampMs = 0;
-    // ACTIVE
-    (*stateResidency)[ACTIVE].id = ACTIVE;
-    (*stateResidency)[ACTIVE].totalTimeInStateMs =
-        NfcProps::activeStateTick().value_or(0) * STEP_TIME_MS;
-    (*stateResidency)[ACTIVE].totalStateEntryCount =
-        NfcProps::activeStateEntryCount().value_or(0);
-    (*stateResidency)[ACTIVE].lastEntryTimestampMs = 0;
-
+  ScopedAStatus getPowerEntityInfo(vector<PowerEntity>* _aidl_return) override {
+    *_aidl_return = mPowerEntities;
     return ScopedAStatus::ok();
   }
-  ~NfcStateResidencyCallback() {}
+
+  ScopedAStatus getStateResidency(
+      const vector<int32_t>& in_powerEntityIds,
+      vector<StateResidencyResult>* _aidl_return) override {
+    bool requestNfc = in_powerEntityIds.empty();
+    for (int32_t id : in_powerEntityIds) {
+      if (id == 0) {
+        requestNfc = true;
+        break;
+      }
+    }
+
+    if (requestNfc) {
+      StateResidencyResult result;
+      result.id = 0;
+      result.stateResidencyData.resize(MAX_STATES);
+
+      // STANDBY
+      result.stateResidencyData[STANDBY].id = STANDBY;
+      result.stateResidencyData[STANDBY].totalTimeInStateMs =
+          NfcProps::standbyStateTick().value_or(0) * STEP_TIME_MS;
+      result.stateResidencyData[STANDBY].totalStateEntryCount =
+          NfcProps::standbyStateEntryCount().value_or(0);
+      result.stateResidencyData[STANDBY].lastEntryTimestampMs = 0;
+
+      // ULPDET
+      result.stateResidencyData[ULPDET].id = ULPDET;
+      result.stateResidencyData[ULPDET].totalTimeInStateMs =
+          NfcProps::ulpdetStateTick().value_or(0) * STEP_TIME_MS;
+      result.stateResidencyData[ULPDET].totalStateEntryCount =
+          NfcProps::ulpdetStateEntryCount().value_or(0);
+      result.stateResidencyData[ULPDET].lastEntryTimestampMs = 0;
+
+      // ACTIVE
+      result.stateResidencyData[ACTIVE].id = ACTIVE;
+      result.stateResidencyData[ACTIVE].totalTimeInStateMs =
+          NfcProps::activeStateTick().value_or(0) * STEP_TIME_MS;
+      result.stateResidencyData[ACTIVE].totalStateEntryCount =
+          NfcProps::activeStateEntryCount().value_or(0);
+      result.stateResidencyData[ACTIVE].lastEntryTimestampMs = 0;
+
+      _aidl_return->push_back(result);
+    }
+    return ScopedAStatus::ok();
+  }
+
+  ScopedAStatus getEnergyConsumerInfo(
+      vector<EnergyConsumer>* _aidl_return) override {
+    _aidl_return->clear();
+    return ScopedAStatus::ok();
+  }
+
+  ScopedAStatus getEnergyConsumed(
+      const vector<int32_t>& in_energyConsumerIds,
+      vector<EnergyConsumerResult>* _aidl_return) override {
+    _aidl_return->clear();
+    return ScopedAStatus::ok();
+  }
+
+  ScopedAStatus getEnergyMeterInfo(vector<Channel>* _aidl_return) override {
+    _aidl_return->clear();
+    return ScopedAStatus::ok();
+  }
+
+  ScopedAStatus readEnergyMeter(
+      const vector<int32_t>& in_channelIds,
+      vector<EnergyMeasurement>* _aidl_return) override {
+    _aidl_return->clear();
+    return ScopedAStatus::ok();
+  }
+
+ private:
+  vector<PowerEntity> mPowerEntities;
 };
 
 /******************* Global variables *********************************/
-std::shared_ptr<IPixelStateResidencyProvider> gStateResidencyProvider = NULL;
-std::shared_ptr<IPixelStateResidencyCallback> gStateResidencyCallback =
-    ndk::SharedRefBase::make<NfcStateResidencyCallback>();
+std::shared_ptr<NfcPowerStats> gPowerStatsService = nullptr;
 
 /*******************************************************************************
 **
@@ -100,23 +154,19 @@ std::shared_ptr<IPixelStateResidencyCallback> gStateResidencyCallback =
 **                  tracker feature.
 ** Parameters       None
 ** Returns          NFCSTATUS_FAILED or NFCSTATUS_SUCCESS
-*******************************************************************************/
+********************************************************************************/
 NFCSTATUS phNxpNciHal_registerToPowerStats() {
-  // Register with power states HAL.
-  SpAIBinder binder(AServiceManager_checkService(kPowerStatsSrvName));
-  gStateResidencyProvider = IPixelStateResidencyProvider::fromBinder(binder);
-  if (gStateResidencyProvider == nullptr) {
-    NXPLOG_NCIHAL_E("%s: Failed to get PowerStats service", __func__);
-    return NFCSTATUS_FAILED;
-  } else {
-    NXPLOG_NCIHAL_D("%s: Registering with Power Stats service", __func__);
-    gStateResidencyProvider->registerCallback(kPowerEntityName,
-                                              gStateResidencyCallback);
-    NXPLOG_NCIHAL_D(
-        "%s: Starting thread pool for communication with powerstats", __func__);
-    ABinderProcess_setThreadPoolMaxThreadCount(1);
-    ABinderProcess_startThreadPool();
-    NXPLOG_NCIHAL_D("%s: Thread pool started successfully", __func__);
+  if (gPowerStatsService == nullptr) {
+    gPowerStatsService = ndk::SharedRefBase::make<NfcPowerStats>();
+    binder_status_t status = AServiceManager_addService(
+        gPowerStatsService->asBinder().get(), kPowerStatsInstanceName.c_str());
+    if (status != STATUS_OK) {
+      NXPLOG_NCIHAL_E("%s: Failed to register IPowerStats service, status: %d",
+                      __func__, status);
+      gPowerStatsService = nullptr;
+      return NFCSTATUS_FAILED;
+    }
+    NXPLOG_NCIHAL_I("%s: Registered IPowerStats service", __func__);
   }
   return NFCSTATUS_SUCCESS;
 }
@@ -130,14 +180,9 @@ NFCSTATUS phNxpNciHal_registerToPowerStats() {
 **                  tracker feature.
 ** Parameters       None
 ** Returns          NFCSTATUS_FAILED or NFCSTATUS_SUCCESS
-*******************************************************************************/
+********************************************************************************/
 NFCSTATUS phNxpNciHal_unregisterPowerStats() {
-  // Unregister with PowerStats service
-  if (gStateResidencyProvider != nullptr) {
-    gStateResidencyProvider->unregisterCallback(gStateResidencyCallback);
-    gStateResidencyProvider = nullptr;
-    NXPLOG_NCIHAL_D("%s: Unregistered PowerStats callback successfully",
-                    __func__);
-  }
+  // Service cannot be unregistered dynamically in AIDL.
+  // We just keep it registered.
   return NFCSTATUS_SUCCESS;
 }

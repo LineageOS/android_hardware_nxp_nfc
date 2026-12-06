@@ -60,10 +60,13 @@ NFCSTATUS DualAntenna::handleVendorNciMessage(uint16_t dataLen,
 
   if ((mDualAntennaContext.mDualAntennaFeature == true) &&
     (pData[NCI_GID_INDEX] == 0x21 && pData[NCI_OID_INDEX] == 0x03)) {
-      if (NFCSTATUS_SUCCESS == sendRfDiscCmd())
-        return NFCSTATUS_EXTN_FEATURE_SUCCESS;
-      else
-        return NFCSTATUS_EXTN_FEATURE_FAILURE;
+    if (NFCSTATUS_SUCCESS == sendRfDiscCmd()) {
+      NXPLOG_EXTNS_I(NXPLOG_ITEM_NXP_GEN_EXTN,
+                     "DualAntenna::%s handled Vendor Nci Message", __func__);
+      return NFCSTATUS_EXTN_FEATURE_SUCCESS;
+    } else {
+      return NFCSTATUS_EXTN_FEATURE_FAILURE;
+    }
   }
 
   if ((dataLen < CMD_MIN_DATA_LENGTH) ||
@@ -120,26 +123,31 @@ NFCSTATUS DualAntenna::handleVendorNciMessage(uint16_t dataLen,
   }
 
   case DUAL_ANTENNA_GET_DISCOVERY_TECH: {
-
     uint8_t GET_DISCOVERY_TECH_STATUS_RSP[] = {
-    (NCI_MT_RSP | NCI_GID_PROP), NCI_ROW_PROP_OID_VAL,
-    DUAL_ANTENNA_GET_DISC_PAYLOAD_TWO_LEN, pData[DUAL_ANTENNA_SUB_GID_OID_INDEX],
-     mDualAntennaContext.mAntOneConfig, mDualAntennaContext.mAntTwoConfig};
+        (NCI_MT_RSP | NCI_GID_PROP),
+        NCI_ROW_PROP_OID_VAL,
+        DUAL_ANTENNA_TWO_GET_DISC_PAYLOAD_LEN,
+        pData[DUAL_ANTENNA_SUB_GID_OID_INDEX],
+        mDualAntennaContext.mAntOneConfig,
+        mDualAntennaContext.mAntTwoConfig};
 
     PlatformAbstractionLayer::getInstance()->palSendNfcDataCallback(
       sizeof(GET_DISCOVERY_TECH_STATUS_RSP), GET_DISCOVERY_TECH_STATUS_RSP);
+    NXPLOG_EXTNS_I(NXPLOG_ITEM_NXP_GEN_EXTN,
+                   "DualAntenna::%s handled Vendor Nci Message", __func__);
     return NFCSTATUS_EXTN_FEATURE_SUCCESS;
   }
 
   case DUAL_ANTENNA_GET_READER_MODE: {
-
     uint8_t GET_READER_MODE_STATUS_RSP[] = {
-    (NCI_MT_RSP | NCI_GID_PROP), NCI_ROW_PROP_OID_VAL,
-    DUAL_ANTENNA_PAYLOAD_TWO_LEN, pData[DUAL_ANTENNA_SUB_GID_OID_INDEX],
-     mDualAntennaContext.mConfigReaderMode};
+        (NCI_MT_RSP | NCI_GID_PROP), NCI_ROW_PROP_OID_VAL,
+        DUAL_ANTENNA_TWO_PAYLOAD_LEN, pData[DUAL_ANTENNA_SUB_GID_OID_INDEX],
+        mDualAntennaContext.mConfigReaderMode};
 
     PlatformAbstractionLayer::getInstance()->palSendNfcDataCallback(
       sizeof(GET_READER_MODE_STATUS_RSP), GET_READER_MODE_STATUS_RSP);
+    NXPLOG_EXTNS_I(NXPLOG_ITEM_NXP_GEN_EXTN,
+                   "DualAntenna::%s handled Vendor Nci Message", __func__);
     return NFCSTATUS_EXTN_FEATURE_SUCCESS;
   }
 
@@ -149,7 +157,7 @@ NFCSTATUS DualAntenna::handleVendorNciMessage(uint16_t dataLen,
   }
   uint8_t DUAL_ANTENNA_STATUS_RSP[] = {
       (NCI_MT_RSP | NCI_GID_PROP), NCI_ROW_PROP_OID_VAL,
-      DUAL_ANTENNA_PAYLOAD_TWO_LEN, pData[DUAL_ANTENNA_SUB_GID_OID_INDEX],
+      DUAL_ANTENNA_TWO_PAYLOAD_LEN, pData[DUAL_ANTENNA_SUB_GID_OID_INDEX],
       (status == NFCSTATUS_SUCCESS) ? RESPONSE_STATUS_OK
                                     : RESPONSE_STATUS_FAILED};
 
@@ -158,16 +166,61 @@ NFCSTATUS DualAntenna::handleVendorNciMessage(uint16_t dataLen,
   if (status != NFCSTATUS_SUCCESS)
     return NFCSTATUS_EXTN_FEATURE_FAILURE;
 
+  NXPLOG_EXTNS_I(NXPLOG_ITEM_NXP_GEN_EXTN,
+                 "DualAntenna::%s handled Vendor Nci Message", __func__);
   return NFCSTATUS_EXTN_FEATURE_SUCCESS;
+}
+
+bool DualAntenna::isValidDualAntennaNtf(uint16_t dataLen, uint8_t* pData) {
+  if (pData == nullptr) {
+    return false;
+  }
+
+  constexpr uint8_t NCI_GENERIC_INFO_NTF_GID = 0x6F;
+  constexpr uint8_t NCI_GENERIC_INFO_NTF_OID = 0x0F;
+  constexpr uint8_t NCI_GENERIC_INFO_NTF_MSG_LEN = 0x04;
+  constexpr uint8_t NCI_GENERIC_INFO_NTF_FEATURE_ID = 0x01;
+  constexpr uint8_t NCI_GENERIC_INFO_NTF_FEATURE_VALUE = 0x90;
+  constexpr uint8_t NCI_GENERIC_INFO_NTF_LEN = 0x07;
+
+  if ((mDualAntennaContext.mDualAntennaFeature != true) ||
+      (dataLen != NCI_GENERIC_INFO_NTF_LEN) ||
+      (pData[NCI_GID_INDEX] != NCI_GENERIC_INFO_NTF_GID) ||
+      (pData[NCI_OID_INDEX] != NCI_GENERIC_INFO_NTF_OID) ||
+      (pData[NCI_MSG_LEN_INDEX] != NCI_GENERIC_INFO_NTF_MSG_LEN) ||
+      (pData[NCI_MSG_INDEX_FOR_FEATURE] != NCI_GENERIC_INFO_NTF_FEATURE_ID) ||
+      (pData[NCI_MSG_INDEX_FEATURE_VALUE] !=
+       NCI_GENERIC_INFO_NTF_FEATURE_VALUE))
+    return false;
+
+  std::vector<uint8_t> NCI_GENERIC_INFO_NTF;
+  NCI_GENERIC_INFO_NTF.insert(NCI_GENERIC_INFO_NTF.end(), pData,
+                              pData + dataLen);
+  std::vector<uint8_t> antennaDetectNtf;
+  antennaDetectNtf.push_back(NCI_MT_RSP | NCI_GID_PROP);
+  antennaDetectNtf.push_back(NCI_ROW_PROP_OID_VAL);
+  antennaDetectNtf.push_back(DUAL_ANTENNA_TWO_PAYLOAD_LEN);
+  antennaDetectNtf.push_back(DUAL_ANTENNA_SET_DISCOVERY);
+  antennaDetectNtf.insert(antennaDetectNtf.end(), NCI_GENERIC_INFO_NTF.begin(),
+                          NCI_GENERIC_INFO_NTF.end());
+  PlatformAbstractionLayer::getInstance()->palSendNfcDataCallback(
+      antennaDetectNtf.size(), antennaDetectNtf.data());
+  return true;
 }
 
 NFCSTATUS DualAntenna::handleVendorNciRspNtf(uint16_t dataLen, uint8_t *pData) {
   NFCSTATUS status = NFCSTATUS_FAILED;
+
+  if (isValidDualAntennaNtf(dataLen, pData)) {
+    return NFCSTATUS_EXTN_FEATURE_FAILURE;
+  }
+
   if ((dataLen < CMD_MIN_DATA_LENGTH) ||
       (mDualAntennaContext.mDualAntennaRequest != true) ||
       ((pData[NCI_GID_INDEX] & NCI_MT_MASK) != NCI_MT_RSP)) {
     return NFCSTATUS_EXTN_FEATURE_FAILURE;
   }
+
   switch (pData[NCI_OID_INDEX] & NCI_OID_MASK) {
   case NCI_MSG_RF_DEACTIVATE: {
     switch (mDualAntennaContext.mAntennaFeature) {
@@ -197,6 +250,8 @@ NFCSTATUS DualAntenna::handleVendorNciRspNtf(uint16_t dataLen, uint8_t *pData) {
     mDualAntennaContext.mDualAntennaRequest = false;
     mDualAntennaContext.mDualAntennaSetting = false;
     mDualAntennaContext.mAntennaFeature = 0x00;
+    NXPLOG_EXTNS_I(NXPLOG_ITEM_NXP_GEN_EXTN,
+                   "DualAntenna::%s handled NciRspNtf", __func__);
     return NFCSTATUS_EXTN_FEATURE_SUCCESS;
   }
   case NCI_MSG_CORE_SET_CONFIG: {
@@ -210,6 +265,8 @@ NFCSTATUS DualAntenna::handleVendorNciRspNtf(uint16_t dataLen, uint8_t *pData) {
   }
   }
 
+  NXPLOG_EXTNS_I(NXPLOG_ITEM_NXP_GEN_EXTN, "DualAntenna::%s handled NciRspNtf",
+                 __func__);
   return NFCSTATUS_EXTN_FEATURE_SUCCESS;
 }
 
@@ -312,7 +369,37 @@ NFCSTATUS DualAntenna::sendRfDeactivate(const uint8_t *pData) {
       DISABLE_DISC_CMD.data(), DISABLE_DISC_CMD.size());
 }
 
+vector<uint8_t> removeListenModes(std::vector<uint8_t> RF_DISC_CMD) {
+  constexpr uint8_t NCI_RF_DISC_PAYLOAD_LEN_INDEX = 2;
+  constexpr uint8_t NCI_RF_DISC_NUM_OF_CONFIG_INDEX = 3;
+  constexpr uint8_t NCI_TYPE_A_LISTEN = 0x80;
+  constexpr uint8_t NCI_TYPE_B_LISTEN = 0x81;
+  constexpr uint8_t NCI_TYPE_F_LISTEN = 0x82;
+
+  uint8_t removedConfigs = 0;
+  for (auto it = RF_DISC_CMD.begin(); it < RF_DISC_CMD.end() - 1;) {
+    uint8_t tech = *it;
+    bool isListenMode =
+        (tech == NCI_TYPE_A_LISTEN || tech == NCI_TYPE_B_LISTEN ||
+         tech == NCI_TYPE_F_LISTEN);
+
+    if (isListenMode) {
+      it = RF_DISC_CMD.erase(it, it + 2);  // remove pair
+      removedConfigs++;
+    } else {
+      it += 2;  // move to next entry
+    }
+  }
+
+  // Update number of configurations
+  RF_DISC_CMD[NCI_RF_DISC_NUM_OF_CONFIG_INDEX] -= removedConfigs;
+  RF_DISC_CMD[NCI_RF_DISC_PAYLOAD_LEN_INDEX] = RF_DISC_CMD.size() - 3;
+
+  return RF_DISC_CMD;  // return modified vector
+}
+
 NFCSTATUS DualAntenna::sendRfDiscCmd() {
+  constexpr uint8_t NCI_RF_PAYLOAD_LEN = 2;
   constexpr uint8_t NCI_QTAG_PAYLOAD_LEN = 2;
   constexpr uint8_t NCI_RF_DISC_PAYLOAD_LEN_INDEX = 2;
   constexpr uint8_t NCI_RF_DISC_NUM_OF_CONFIG_INDEX = 3;
@@ -325,14 +412,14 @@ NFCSTATUS DualAntenna::sendRfDiscCmd() {
       mDualAntennaContext.mAntTwoConfig != 0x00) {
     if ((mDualAntennaContext.mAntOneConfig &
          mDualAntennaContext.mAntTwoConfig) == DUAL_ANTENNA_NFC_PASSIVE_Q) {
-      return PlatformAbstractionLayer::getInstance()->palenQueueWrite(
-          RF_DISC_CMD_ONLY_QTAG.data(), RF_DISC_CMD_ONLY_QTAG.size());
+      RF_DISC_CMD = RF_DISC_CMD_ONLY_QTAG;
+      goto send_command;
     }
   } else {
     if ((mDualAntennaContext.mAntOneConfig |
          mDualAntennaContext.mAntTwoConfig) == DUAL_ANTENNA_NFC_PASSIVE_Q) {
-      return PlatformAbstractionLayer::getInstance()->palenQueueWrite(
-          RF_DISC_CMD_ONLY_QTAG.data(), RF_DISC_CMD_ONLY_QTAG.size());
+      RF_DISC_CMD = RF_DISC_CMD_ONLY_QTAG;
+      goto send_command;
     }
   }
   if (mDualAntennaContext.mAppendQpoll) {
@@ -340,6 +427,15 @@ NFCSTATUS DualAntenna::sendRfDiscCmd() {
     RF_DISC_CMD[NCI_RF_DISC_PAYLOAD_LEN_INDEX] += NCI_QTAG_PAYLOAD_LEN;
     RF_DISC_CMD.push_back(NCI_TECH_Q_POLL_VAL);
     RF_DISC_CMD.push_back(QTAG_ENABLE_OID);
+  }
+
+send_command:
+  if (PlatformAbstractionLayer::getInstance()->palGetObserveModeStatus()) {
+    RF_DISC_CMD[NCI_RF_DISC_NUM_OF_CONFIG_INDEX]++;
+    RF_DISC_CMD[NCI_RF_DISC_PAYLOAD_LEN_INDEX] += NCI_RF_PAYLOAD_LEN;
+    RF_DISC_CMD.push_back(0xFF);
+    RF_DISC_CMD.push_back(0x01);
+    RF_DISC_CMD = removeListenModes(RF_DISC_CMD);
   }
   return PlatformAbstractionLayer::getInstance()->palenQueueWrite(
       RF_DISC_CMD.data(), RF_DISC_CMD.size());
@@ -355,5 +451,9 @@ NFCSTATUS DualAntenna::sendConDiscParamCmd() {
       cmd_con_disc_param.data(), cmd_con_disc_param.size());
   if (status != NFCSTATUS_SUCCESS)
     return NFCSTATUS_EXTN_FEATURE_FAILURE;
+
+  NXPLOG_EXTNS_I(
+      NXPLOG_ITEM_NXP_GEN_EXTN,
+      "DualAntenna::handleVendorNciMessage handled Vendor Nci Message");
   return NFCSTATUS_EXTN_FEATURE_SUCCESS;
 }

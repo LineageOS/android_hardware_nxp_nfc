@@ -1,5 +1,5 @@
 /*
- * Copyright 2019-2025 NXP
+ * Copyright 2019-2026 NXP
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -75,49 +75,49 @@ static string phNxpNciHal_extractConfig(string& config);
 static void phNxpNciHal_getFilteredConfig(string& config);
 
 const char default_nxp_config_path[] = "/vendor/etc/libnfc-nxp.conf";
-std::set<string> gNciConfigs = {"NXP_SE_COLD_TEMP_ERROR_DELAY",
-                                "NXP_SWP_RD_TAG_OP_TIMEOUT",
-                                "NXP_DUAL_UICC_ENABLE",
-                                "DEFAULT_AID_ROUTE",
-                                "HOST_LISTEN_TECH_MASK",
-                                "DEFAULT_GSMA_PWR_STATE",
-                                "NXP_DEFAULT_UICC2_SELECT",
-                                "NXP_SMB_TRANSCEIVE_TIMEOUT",
-                                "NXP_SMB_ERROR_RETRY",
-                                "NXPLOG_NCIHAL_LOGLEVEL",
-                                "NXPLOG_EXTNS_LOGLEVEL",
-                                "NXPLOG_TML_LOGLEVEL",
-                                "NXPLOG_FWDNLD_LOGLEVEL",
-                                "NXPLOG_NCIX_LOGLEVEL",
-                                "NXPLOG_NCIR_LOGLEVEL",
-                                "NXP_NFC_SE_TERMINAL_NUM",
-                                "NXP_NFCC_MERGE_SAK_ENABLE",
-                                "NXP_STAG_TIMEOUT_CFG",
-                                "DEFAULT_T4TNFCEE_AID_POWER_STATE",
-                                "RF_STORAGE",
-                                "FW_STORAGE",
-                                "NXP_CORE_CONF",
-                                "NXP_RF_FILE_VERSION_INFO",
-                                "NXP_AUTONOMOUS_ENABLE",
-                                "NXP_PROP_RESET_EMVCO_CMD",
-                                "NFA_CONFIG_FORMAT",
-                                "T4T_NFCEE_ENABLE",
-                                "NXP_RDR_REQ_GUARD_TIME",
-                                "NXP_ENABLE_DISABLE_LOGS",
-                                "NXP_RDR_DISABLE_ENABLE_LPCD",
-                                "NXP_SUPPORT_NON_STD_CARD",
-                                "NXP_GET_HW_INFO_LOG",
-                                "NXP_WLC_MODE",
-                                "NXP_T4T_NDEF_NFCEE_AID",
-                                "NXP_NON_STD_CARD_TIMEDIFF",
-                                "NXP_SRD_TIMEOUT",
-                                "NXP_UICC_ETSI_SUPPORT",
-                                "NXP_MINIMAL_FW_VERSION",
-                                "NXP_RESTART_RF_FOR_NFCEE_RECOVERY",
-                                "NXP_NFCC_RECOVERY_SUPPORT",
-                                "NXP_AGC_DEBUG_ENABLE",
-                                "NXP_EXTENDED_FIELD_DETECT_MODE",
-                                "NXP_SE_SMB_TERMINAL_TYPE"};
+static std::set<string> gNciConfigs = {"NXP_SE_COLD_TEMP_ERROR_DELAY",
+                                       "NXP_SWP_RD_TAG_OP_TIMEOUT",
+                                       "NXP_DUAL_UICC_ENABLE",
+                                       "DEFAULT_AID_ROUTE",
+                                       "HOST_LISTEN_TECH_MASK",
+                                       "DEFAULT_GSMA_PWR_STATE",
+                                       "NXP_DEFAULT_UICC2_SELECT",
+                                       "NXP_SMB_TRANSCEIVE_TIMEOUT",
+                                       "NXP_SMB_ERROR_RETRY",
+                                       "NXPLOG_NCIHAL_LOGLEVEL",
+                                       "NXPLOG_EXTNS_LOGLEVEL",
+                                       "NXPLOG_TML_LOGLEVEL",
+                                       "NXPLOG_FWDNLD_LOGLEVEL",
+                                       "NXPLOG_NCIX_LOGLEVEL",
+                                       "NXPLOG_NCIR_LOGLEVEL",
+                                       "NXP_NFC_SE_TERMINAL_NUM",
+                                       "NXP_NFCC_MERGE_SAK_ENABLE",
+                                       "NXP_STAG_TIMEOUT_CFG",
+                                       "DEFAULT_T4TNFCEE_AID_POWER_STATE",
+                                       "RF_STORAGE",
+                                       "FW_STORAGE",
+                                       "NXP_CORE_CONF",
+                                       "NXP_RF_FILE_VERSION_INFO",
+                                       "NXP_AUTONOMOUS_ENABLE",
+                                       "NXP_PROP_RESET_EMVCO_CMD",
+                                       "NFA_CONFIG_FORMAT",
+                                       "T4T_NFCEE_ENABLE",
+                                       "NXP_RDR_REQ_GUARD_TIME",
+                                       "NXP_ENABLE_DISABLE_LOGS",
+                                       "NXP_RDR_DISABLE_ENABLE_LPCD",
+                                       "NXP_SUPPORT_NON_STD_CARD",
+                                       "NXP_GET_HW_INFO_LOG",
+                                       "NXP_WLC_MODE",
+                                       "NXP_T4T_NDEF_NFCEE_AID",
+                                       "NXP_NON_STD_CARD_TIMEDIFF",
+                                       "NXP_SRD_TIMEOUT",
+                                       "NXP_UICC_ETSI_SUPPORT",
+                                       "NXP_MINIMAL_FW_VERSION",
+                                       "NXP_RESTART_RF_FOR_NFCEE_RECOVERY",
+                                       "NXP_NFCC_RECOVERY_SUPPORT",
+                                       "NXP_AGC_DEBUG_ENABLE",
+                                       "NXP_EXTENDED_FIELD_DETECT_MODE",
+                                       "NXP_SE_SMB_TERMINAL_TYPE"};
 
 /****************************************************************
  * Local Functions
@@ -714,21 +714,24 @@ void phNxpNciHal_txNfccClockSetCmd(void) {
     case CLK_SRC_PLL: {
       set_clock_cmd[setClkCmdLen - 1] = 0x00;
       while (status != NFCSTATUS_SUCCESS &&
-             setClockCmdWriteRetryCnt++ < MAX_RETRY_COUNT)
+             setClockCmdWriteRetryCnt++ < MAX_RETRY_COUNT) {
         status = phNxpNciHal_send_ext_cmd(setClkCmdLen, set_clock_cmd, &rsp_len,
                                           rsp);
+      }
 
       status = NFCSTATUS_FAILED;
 
-      while (status != NFCSTATUS_SUCCESS && pllSetRetryCount-- > 0)
+      while (status != NFCSTATUS_SUCCESS && pllSetRetryCount-- > 0) {
         status =
             phNxpNciHal_send_ext_cmd(pllCmdLen, pCmd4PllSetting, &rsp_len, rsp);
+      }
 
       status = NFCSTATUS_FAILED;
 
-      while (status != NFCSTATUS_SUCCESS && dpllSetRetryCount-- > 0)
+      while (status != NFCSTATUS_SUCCESS && dpllSetRetryCount-- > 0) {
         status = phNxpNciHal_send_ext_cmd(dpllCmdLen, pCmd4DpllSetting,
                                           &rsp_len, rsp);
+      }
 
       break;
     }

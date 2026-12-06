@@ -1,5 +1,5 @@
 /*
- * Copyright 2010-2025 NXP
+ * Copyright 2010-2026 NXP
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -114,18 +114,18 @@ typedef void (*pphTmlNfc_DeferFuncPointer_t)(uint32_t dwMsgPostedThread,
 enum phTmlNfc_ControlCode_t : uint16_t {
   phTmlNfc_e_Invalid = 0,
   phTmlNfc_e_PowerReset = 5,
-  phTmlNfc_e_setFragmentSize,
-  phTmlNfc_e_SetNfcState,
-  phTmlNfc_e_ResetNfcState,
-  phTmlNfc_e_PullVenLow,
-  phTmlNfc_e_PullVenHigh,
+  phTmlNfc_e_setFragmentSize = 6,
+  phTmlNfc_e_SetNfcState = 7,
+  phTmlNfc_e_ResetNfcState = 8,
+  phTmlNfc_e_PullVenLow = 9,
+  phTmlNfc_e_PullVenHigh = 10,
   phTmlNfc_e_ResetDevice = PH_TMLNFC_RESETDEVICE, /* Reset the device */
-  phTmlNfc_e_EnableDownloadMode, /* Do the hardware setting to enter into
-                                    download mode */
-  phTmlNfc_e_EnableNormalMode, /* Hardware setting for normal mode of operation
-                                */
-  phTmlNfc_e_EnableDownloadModeWithVenRst,
-  phTmlNfc_e_EnableVen, /* Enable Ven for PN557 chip*/
+  phTmlNfc_e_EnableDownloadMode = 32770, /* Do the hardware setting to enter into
+                                            download mode */
+  phTmlNfc_e_EnableNormalMode = 32771, /* Hardware setting for normal mode of operation
+                                        */
+  phTmlNfc_e_EnableDownloadModeWithVenRst = 32772,
+  phTmlNfc_e_EnableVen = 32773, /* Enable Ven for PN557 chip*/
 }; /* Control code for IOCTL call */
 
 /*
@@ -166,6 +166,8 @@ typedef struct phTmlNfc_Context {
                                      pushed to queue*/
   long nfc_service_pid; /*NFC Service PID to be used by driver to signal*/
   uint16_t fragment_len;
+  uint8_t* lastCommand; /* Marks last command for this session. */
+  uint16_t lastCmdLen;  /* Last command length */
 } phTmlNfc_Context_t;
 
 /*
@@ -213,6 +215,7 @@ enum phTmlNfc_i2cfragmentation_t : uint8_t {
 NFCSTATUS phTmlNfc_Init(pphTmlNfc_Config_t pConfig);
 NFCSTATUS phTmlNfc_Shutdown(void);
 NFCSTATUS phTmlNfc_Shutdown_CleanUp();
+void phTmlNfc_markLastCommand(uint8_t* pBuffer, uint16_t wLength);
 void phTmlNfc_CleanUp(void);
 NFCSTATUS phTmlNfc_Write(uint8_t* pBuffer, uint16_t wLength);
 NFCSTATUS phTmlNfc_Read(uint8_t* pBuffer, uint16_t wLength,

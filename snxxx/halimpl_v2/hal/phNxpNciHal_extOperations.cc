@@ -96,7 +96,7 @@ uint8_t phNxpNciHal_updateAutonomousPwrState(uint8_t num) {
 NFCSTATUS phNxpNciHal_setAutonomousMode() {
   if (IS_CHIP_TYPE_L(sn100u)) {
     NXPLOG_NCIHAL_D("%s : Not applicable for chipType %s", __func__,
-                    pConfigFL->product[nfcFL.chipType]);
+                    pConfigFL->getProductName(nfcFL.chipType));
     return NFCSTATUS_SUCCESS;
   }
   phNxpNci_EEPROM_info_t mEEPROM_info = {.request_mode = 0};
@@ -147,7 +147,10 @@ NFCSTATUS phNxpNciHal_setGuardTimer() {
 static int8_t get_system_property_se_type(uint8_t se_type) {
   int8_t retVal = -1;
   char valueStr[PROPERTY_VALUE_MAX] = {0};
-  if (se_type >= NUM_SE_TYPES) return retVal;
+  if (se_type >= NUM_SE_TYPES) {
+    NXPLOG_NCIHAL_E("unexpected se_type received");
+    return retVal;
+  }
   int len = 0;
   switch (se_type) {
     case SE_TYPE_ESE:
@@ -161,9 +164,6 @@ static int8_t get_system_property_se_type(uint8_t se_type) {
       break;
     case SE_TYPE_UICC2:
       len = property_get("nfc.product.support.uicc2", valueStr, "");
-      break;
-    default :
-      NXPLOG_NCIHAL_E("unexpected se_type received");
       break;
   }
   if (strlen(valueStr) == 0 || len <= 0) {
@@ -225,9 +225,6 @@ void phNxpNciHal_read_and_update_se_state() {
         }
         NXPLOG_NCIHAL_D("Get property : SUPPORT_UICC2 %d", val);
         break;
-      default :
-        NXPLOG_NCIHAL_E("unexpected se_type received");
-        break;
     }
   }
   if (num_se < 1) {
@@ -279,9 +276,6 @@ void phNxpNciHal_read_and_update_se_state() {
           *index++ = 0x01;
           *index++ = values[SE_TYPE_UICC2];
         }
-        break;
-      default :
-        NXPLOG_NCIHAL_E("unexpected se_type received");
         break;
     }
   }
@@ -590,7 +584,7 @@ NFCSTATUS phNxpNciHal_send_get_cfg(const uint8_t* cmd_get_cfg, long cmd_len) {
 NFCSTATUS phNxpNciHal_configure_merge_sak() {
   if (IS_CHIP_TYPE_L(sn100u)) {
     NXPLOG_NCIHAL_D("%s : Not applicable for chipType %s", __func__,
-                    pConfigFL->product[nfcFL.chipType]);
+                    pConfigFL->getProductName(nfcFL.chipType));
     return NFCSTATUS_SUCCESS;
   }
   long retlen = 0;
@@ -767,7 +761,7 @@ NFCSTATUS phNxpNciHal_configGPIOControl(uint8_t gpioCtrl[], uint8_t len) {
   }
   if (nfcFL.chipType <= sn100u) {
     NXPLOG_NCIHAL_D("%s : Not applicable for chipType %s", __func__,
-                    pConfigFL->product[nfcFL.chipType]);
+                    pConfigFL->getProductName(nfcFL.chipType));
     return status;
   }
   phNxpNci_EEPROM_info_t mEEPROM_info = {.request_mode = 0};
@@ -940,7 +934,7 @@ int handleReaderModeAnnotationCommand(uint16_t data_len, const uint8_t* p_data) 
   }
 
   std::vector<uint8_t> convertedCommand =
-      covertAnnotationToBrodcastPollCommand(data_len, p_data);
+      convertAnnotationToBroadcastPollCommand(data_len, p_data);
 
   std::vector<uint8_t> response;
 

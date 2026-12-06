@@ -1,5 +1,5 @@
 /*
- * Copyright 2024 NXP
+ * Copyright 2024, 2026 NXP
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -31,10 +31,20 @@ public class NxpNfcLogger {
     private static int sLogLevel = Log.VERBOSE;
 
     public static void setLogLevel(int logLevel) {
+      if (logLevel < Log.VERBOSE || logLevel > Log.ASSERT) {
+        Log.e(TAG,
+            "Invalid logLevel: " + logLevel + " must be between " + Log.VERBOSE + " and "
+                + Log.ASSERT);
+        return;
+      }
         sLogLevel = logLevel;
     }
 
     public static void log(int priority, String tag, String message) {
+        if (tag == null || message == null) {
+            Log.e(TAG, "log: tag or message is null");
+            return;
+        }
         if (priority >= sLogLevel) {
             Log.println(priority, TAG, tag + ":" + message);
         }

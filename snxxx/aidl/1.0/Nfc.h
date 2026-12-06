@@ -1,7 +1,7 @@
 
 /******************************************************************************
  *
- *  Copyright 2022-2023 NXP
+ *  Copyright 2022-2023, 2026 NXP
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -43,7 +43,7 @@ using ::aidl::android::hardware::nfc::NfcStatus;
 using NfcConfig = aidl::android::hardware::nfc::NfcConfig;
 using ::aidl::android::hardware::nfc::NfcEvent;
 
-static pthread_mutex_t sCallbackLock = PTHREAD_MUTEX_INITIALIZER;
+extern pthread_mutex_t sCallbackLock;
 
 // Default implementation that reports no support NFC.
 struct Nfc : public BnNfc {

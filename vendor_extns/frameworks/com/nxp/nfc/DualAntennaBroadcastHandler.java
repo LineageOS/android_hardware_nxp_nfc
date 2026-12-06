@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 NXP
+ * Copyright (C) 2026 The Android Open Source Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -22,24 +22,22 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.nfc.NfcAdapter;
 import android.util.Log;
+import com.nxp.nfc.NxpNfcAdapter.DualAntennaCallback;
 import com.nxp.nfc.vendor.dualAntenna.DualAntennaHandler;
+import java.io.IOException;
 
 public class DualAntennaBroadcastHandler extends BroadcastReceiver {
-
-  public static final String ACTION_CUSTOM_EVENT =
-      "com.nxp.nfc.DualAntennaBroadcastHandler";
+  public static final String ACTION_CUSTOM_EVENT = "com.nxp.nfc.DualAntennaBroadcastHandler";
   public static final String EXTRA_MESSAGE = "extra_message";
   public static final String EXTRA_INT_VALUE = "EXTRA_INT_VALUE";
 
   public static final String EXTRA_ANTENNA1_VALUE = "EXTRA_ANTENNA1_VALUE";
   public static final String EXTRA_ANTENNA2_VALUE = "EXTRA_ANTENNA2_VALUE";
   public static final String EXTRA_ACTION_TYPE = "EXTRA_ACTION_TYPE";
-  public static final String EXTRA_READER_MODE_ANTENNA1_VALUE =
-      "EXTRA_READER_MODE_ANTENNA1_VALUE";
-  public static final String EXTRA_READER_MODE_ANTENNA2_VALUE =
-      "EXTRA_READER_MODE_ANTENNA2_VALUE";
-  public static int readerModeAntenna1Value = 0x00;
-  public static int readerModeAntenna2Value = 0x00;
+  public static final String EXTRA_READER_MODE_ANTENNA1_VALUE = "EXTRA_READER_MODE_ANTENNA1_VALUE";
+  public static final String EXTRA_READER_MODE_ANTENNA2_VALUE = "EXTRA_READER_MODE_ANTENNA2_VALUE";
+  private static int readerModeAntenna1Value = 0x00;
+  private static int readerModeAntenna2Value = 0x00;
   private static final String TAG = "DualAntenna";
   private NfcAdapter mNfcAdapter;
   private DualAntennaHandler mDualAntennaHandler;
@@ -49,16 +47,24 @@ public class DualAntennaBroadcastHandler extends BroadcastReceiver {
     Disable(0x00),
     Enable(0x01);
     public final int value;
-    ModeSetting(int value) { this.value = (int)value; }
-    public int getValue() { return value; }
+    ModeSetting(int value) {
+      this.value = (int) value;
+    }
+    public int getValue() {
+      return value;
+    }
   }
 
   public enum FlipEvent {
     Open(0x01),
     Close(0x00);
     public final int value;
-    FlipEvent(int value) { this.value = (int)value; }
-    public int getValue() { return value; }
+    FlipEvent(int value) {
+      this.value = (int) value;
+    }
+    public int getValue() {
+      return value;
+    }
   }
 
   public DualAntennaBroadcastHandler(NfcAdapter nfcAdapter) {
@@ -73,33 +79,30 @@ public class DualAntennaBroadcastHandler extends BroadcastReceiver {
   public void onReceive(Context context, Intent intent) {
     if (intent != null && intent.getAction() != null) {
       switch (intent.getAction()) {
-      case ACTION_CUSTOM_EVENT:
-        String message = intent.getStringExtra(EXTRA_MESSAGE);
-        String actionType = intent.getStringExtra(EXTRA_ACTION_TYPE);
-        NxpNfcLogger.d(TAG, "Received message: " + message);
-        // Handle different types of actions
-        if ("ANTENNA_CONFIG".equals(actionType)) {
-          int antennaOneValue = intent.getIntExtra(EXTRA_ANTENNA1_VALUE, -1);
-          int antennaTwoValue = intent.getIntExtra(EXTRA_ANTENNA2_VALUE, -1);
-          handleAntennaConfiguration(antennaOneValue, antennaTwoValue);
-        } else if ("READER_MODE_CONFIG".equals(actionType)) {
-          readerModeAntenna1Value =
-              intent.getIntExtra(EXTRA_READER_MODE_ANTENNA1_VALUE, -1);
-          readerModeAntenna2Value =
-              intent.getIntExtra(EXTRA_READER_MODE_ANTENNA2_VALUE, -1);
-          handleReaderModeConfiguration(readerModeAntenna1Value,
-                                        readerModeAntenna2Value);
-        } else if ("FLIP_EVENT_CONFIG".equals(actionType)) {
-          // Handle flip events
-          int value = intent.getIntExtra(EXTRA_INT_VALUE, -1);
-          handleFlipEvent(message, value);
-        } else if ("GET_DISCOVERY_TECH".equals(actionType)) {
-          int value = intent.getIntExtra(EXTRA_INT_VALUE, -1);
-          handleGetDiscoveryTech();
-        } else if ("GET_POLLING_MODE".equals(actionType)) {
-          handleGetPollingMode();
-        }
-        break;
+        case ACTION_CUSTOM_EVENT:
+          String message = intent.getStringExtra(EXTRA_MESSAGE);
+          String actionType = intent.getStringExtra(EXTRA_ACTION_TYPE);
+          NxpNfcLogger.d(TAG, "Received message: " + message);
+          // Handle different types of actions
+          if ("ANTENNA_CONFIG".equals(actionType)) {
+            int antennaOneValue = intent.getIntExtra(EXTRA_ANTENNA1_VALUE, -1);
+            int antennaTwoValue = intent.getIntExtra(EXTRA_ANTENNA2_VALUE, -1);
+            handleAntennaConfiguration(antennaOneValue, antennaTwoValue);
+          } else if ("READER_MODE_CONFIG".equals(actionType)) {
+            readerModeAntenna1Value = intent.getIntExtra(EXTRA_READER_MODE_ANTENNA1_VALUE, -1);
+            readerModeAntenna2Value = intent.getIntExtra(EXTRA_READER_MODE_ANTENNA2_VALUE, -1);
+            handleReaderModeConfiguration(readerModeAntenna1Value, readerModeAntenna2Value);
+          } else if ("FLIP_EVENT_CONFIG".equals(actionType)) {
+            // Handle flip events
+            int value = intent.getIntExtra(EXTRA_INT_VALUE, -1);
+            handleFlipEvent(message, value);
+          } else if ("GET_DISCOVERY_TECH".equals(actionType)) {
+            int value = intent.getIntExtra(EXTRA_INT_VALUE, -1);
+            handleGetDiscoveryTech();
+          } else if ("GET_POLLING_MODE".equals(actionType)) {
+            handleGetPollingMode();
+          }
+          break;
       }
     }
   }
@@ -116,47 +119,40 @@ public class DualAntennaBroadcastHandler extends BroadcastReceiver {
             mDualAntennaHandler.setPollingMode_DualAntenna(
                 ModeSetting.Enable.value, ModeSetting.Enable.value);
           } else {
-            handleReaderModeConfiguration(readerModeAntenna1Value,
-                                          readerModeAntenna2Value);
+            handleReaderModeConfiguration(readerModeAntenna1Value, readerModeAntenna2Value);
           }
         } else if (value == FlipEvent.Close.value) {
           // Flip open to close
           mDualAntennaHandler.setPollingMode_DualAntenna(
               ModeSetting.Enable.value, ModeSetting.Disable.value);
         }
-      } catch (Exception e) {
+      } catch (IOException e) {
         NxpNfcLogger.e(TAG, "Exception in flip event: " + e.getMessage());
       }
     } else {
-      NxpNfcLogger.e(TAG,
-                     "DualAntenna handler is not initialized for flip event");
+      NxpNfcLogger.e(TAG, "DualAntenna handler is not initialized for flip event");
     }
   }
 
-  private void handleAntennaConfiguration(int antennaOneValue,
-                                          int antennaTwoValue) {
+  private void handleAntennaConfiguration(int antennaOneValue, int antennaTwoValue) {
     // Process antenna configuration
-    NxpNfcLogger.d(TAG, "Processing antenna configuration - Antenna1: 0x" +
-                            Integer.toHexString(antennaOneValue) +
-                            ", Antenna2: 0x" +
-                            Integer.toHexString(antennaTwoValue));
+    NxpNfcLogger.d(TAG,
+        "Processing antenna configuration - Antenna1: 0x" + Integer.toHexString(antennaOneValue)
+            + ", Antenna2: 0x" + Integer.toHexString(antennaTwoValue));
 
     if (mDualAntennaHandler != null) {
       try {
-        mDualAntennaHandler.setDiscoveryTechnology_DualAntenna(antennaOneValue,
-                                                               antennaTwoValue);
-      } catch (Exception e) {
-        NxpNfcLogger.e(TAG,
-                       "Exception in antenna configuration: " + e.getMessage());
+        mDualAntennaHandler.setDiscoveryTechnology_DualAntenna(antennaOneValue, antennaTwoValue);
+      } catch (IOException e) {
+        NxpNfcLogger.e(TAG, "Exception in antenna configuration: " + e.getMessage());
       }
     } else {
-      NxpNfcLogger.e(
-          TAG, "DualAntenna handler is not initialized for antenna config");
+      NxpNfcLogger.e(TAG, "DualAntenna handler is not initialized for antenna config");
     }
   }
 
-  private void handleReaderModeConfiguration(int readerModeAntenna1Value,
-                                             int readerModeAntenna2Value) {
+  private void handleReaderModeConfiguration(
+      int readerModeAntenna1Value, int readerModeAntenna2Value) {
     NxpNfcLogger.d(TAG, "Processing reader mode configuration");
     if (mDualAntennaHandler != null) {
       try {
@@ -165,16 +161,14 @@ public class DualAntennaBroadcastHandler extends BroadcastReceiver {
           return;
         }
         // Apply reader mode configuration for both antennas
-        mDualAntennaHandler.setPollingMode_DualAntenna(readerModeAntenna1Value,
-                                                       readerModeAntenna2Value);
+        mDualAntennaHandler.setPollingMode_DualAntenna(
+            readerModeAntenna1Value, readerModeAntenna2Value);
         mIsReaderModeApplied = true;
-      } catch (Exception e) {
-        NxpNfcLogger.e(TAG, "Exception in reader mode configuration: " +
-                                e.getMessage());
+      } catch (IOException e) {
+        NxpNfcLogger.e(TAG, "Exception in reader mode configuration: " + e.getMessage());
       }
     } else {
-      NxpNfcLogger.e(
-          TAG, "DualAntenna handler is not initialized for reader mode config");
+      NxpNfcLogger.e(TAG, "DualAntenna handler is not initialized for reader mode config");
     }
   }
 
@@ -182,15 +176,12 @@ public class DualAntennaBroadcastHandler extends BroadcastReceiver {
     NxpNfcLogger.d(TAG, "Processing get discovery tech");
     if (mDualAntennaHandler != null) {
       try {
-        int[] antennaConf =
-            mDualAntennaHandler.getDiscoveryTechnology_DualAntenna();
-      } catch (Exception e) {
-        NxpNfcLogger.e(TAG,
-                       "Exception in get discovery tech " + e.getMessage());
+        int[] antennaConf = mDualAntennaHandler.getDiscoveryTechnology_DualAntenna();
+      } catch (IOException e) {
+        NxpNfcLogger.e(TAG, "Exception in get discovery tech " + e.getMessage());
       }
     } else {
-      NxpNfcLogger.e(
-          TAG, "DualAntenna handler is not initialized for get discovery tech");
+      NxpNfcLogger.e(TAG, "DualAntenna handler is not initialized for get discovery tech");
     }
   }
 
@@ -199,12 +190,11 @@ public class DualAntennaBroadcastHandler extends BroadcastReceiver {
     if (mDualAntennaHandler != null) {
       try {
         int antennaPolling = mDualAntennaHandler.getPollingMode_DualAntenna();
-      } catch (Exception e) {
+      } catch (IOException e) {
         NxpNfcLogger.e(TAG, "Exception in get polling mode " + e.getMessage());
       }
     } else {
-      NxpNfcLogger.e(
-          TAG, "DualAntenna handler is not initialized for get polling mode");
+      NxpNfcLogger.e(TAG, "DualAntenna handler is not initialized for get polling mode");
     }
   }
 
@@ -214,5 +204,7 @@ public class DualAntennaBroadcastHandler extends BroadcastReceiver {
     context.registerReceiver(this, filter);
   }
 
-  public void unregister(Context context) { context.unregisterReceiver(this); }
+  public void unregister(Context context) {
+    context.unregisterReceiver(this);
+  }
 }

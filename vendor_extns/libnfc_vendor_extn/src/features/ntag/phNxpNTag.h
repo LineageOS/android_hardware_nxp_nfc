@@ -71,16 +71,28 @@ enum class NTagState : uint8_t {
 };
 
 enum class NTagEvent : uint8_t {
+  /* Event set when NTag feature is enabled through application */
   ACTION_NTAG_ENABLE_REQUEST,
+  /* Event set when NTag feature is disabled through application */
   ACTION_NTAG_DISABLE_REQUEST,
+  /* Enable load change proprietary notifications */
   ACTION_NTAG_PROP_NTF_SET_STATUS,
+  /* RF interface activation event */
   ACTION_NTAG_RF_INTF_ACTIVATED,
+  /* RF deactivation event transitioning to IDLE state */
   ACTION_NTAG_RF_DEACTIVATE_IDLE,
+  /* RF state discovery event */
   ACTION_NTAG_RF_DISCOVERY,
+  /* Ntag load change notification event */
   ACTION_NTAG_RF_LOAD_CHANGE_NTF,
+  /* Ongoing presence check to verify if the NTag is still in the field */
   ACTION_NTAG_PRESENCE_CHECK,
+  /* Event indicating UID of detected tag matches previous tag */
   ACTION_NTAG_UID_MATCHED,
+  /* Event indicating NTag removal (triggered by RF field events or upper-layer
+     RF Deactivate → Discovery request) */
   ACTION_NTAG_REMOVAL_DETECTED,
+  /* Event triggered when screen state changes to ON */
   ACTION_NTAG_SCREEN_STATE_ON
 };
 
@@ -126,6 +138,10 @@ struct NtagControl {
   bool mLpcdWoutPoll;
   /*flag to indicate RF_DEACTIVATE_NTF sent*/
   bool isRfNtfSent;
+  /*flag to indicate LPCD_WO_POLL_CMD is sent*/
+  bool isLpcdCmdSent;
+  /* Flag indicating non-NTAG activation notification has been received */
+  bool nonNtagActivatedNtf;
 };
 
 class NxpNTag {
@@ -143,8 +159,7 @@ public:
    */
   static inline void finalize() {
     if (sNxpNTag != nullptr) {
-      delete (sNxpNTag);
-      sNxpNTag = nullptr;
+      sNxpNTag.reset();
     }
   }
 
@@ -174,7 +189,8 @@ public:
   static void phNxpNciHal_disableNtagNtfConfig();
 
 private:
-  static NxpNTag *sNxpNTag;
+  static std::unique_ptr<NxpNTag>
+      sNxpNTag; /* Singleton instance of Ntag */
   NtagControl mNtagControl;
   NTagState mNTagState;
   NTagSetSubState mNTagSetSubState;
@@ -396,4 +412,5 @@ private:
   void clearNTagFlags();
   NxpNTag();
   ~NxpNTag();
+  friend struct std::default_delete<NxpNTag>;
 };

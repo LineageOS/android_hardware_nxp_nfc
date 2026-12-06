@@ -51,7 +51,8 @@
 #define CREDITS_AVAILABLE(NciPkt) (NciPkt[CREDIT_NTF_CREDITS_IDX])
 #define INST_EVT_UNKNOWN 0x00
 
-AutoCard *AutoCard::sAutoCard = nullptr;
+std::unique_ptr<AutoCard> AutoCard::sAutoCard = nullptr;
+std::mutex AutoCard::sAutoCardMutex;
 
 AutoCard::AutoCard() {
   NXPLOG_EXTNS_D(NXPLOG_ITEM_NXP_GEN_EXTN, "AutoCard::%s Enter ", __func__);
@@ -76,10 +77,11 @@ AutoCard::~AutoCard() {
 }
 
 AutoCard *AutoCard::getInstance() {
-  if (sAutoCard == nullptr) {
-    sAutoCard = new AutoCard();
+  std::lock_guard<std::mutex> lock(sAutoCardMutex);
+  if (!sAutoCard) {
+    sAutoCard = std::unique_ptr<AutoCard>(new AutoCard());
   }
-  return sAutoCard;
+  return sAutoCard.get();
 }
 
 NFCSTATUS AutoCard::phNxpNciHal_handleHciAutoCardRsp(uint8_t *rsp,
@@ -320,7 +322,7 @@ disable_pwr_link:
       powerLinkOnCmd.size(), powerLinkOnCmd.data(), &rsp_len, rsp);
   if (status != NFCSTATUS_SUCCESS)
     NXPLOG_EXTNS_E(NXPLOG_ITEM_NXP_GEN_EXTN,
-                   "%s Deactivate powr link failed.: %d", __func__, status);
+                   "%s Deactivate power link failed.: %d", __func__, status);
 
   if (!isPipeOpenCmdSent)
     return;
@@ -377,7 +379,7 @@ void AutoCard::phNxpNciHal_getAutoCardConfig() {
              mFwRsp[2];
 
   if ((PlatformAbstractionLayer::getInstance()->palGetChipType() == sn300u) &&
-      (mFwVer > DEFAULT_STR_PHONEOFF_SUPPORT_MIN_FW_VER)) {
+      (mFwVer >= DEFAULT_STR_PHONEOFF_SUPPORT_MIN_FW_VER)) {
     uint8_t strPhoneOff = 0x00;
     uint8_t strMaxNoOfEvents = STR_MAX_DEFAULT_VALUE;
     uint8_t strReaderSelectionTimeOut = STR_MAX_DEFAULT_VALUE;
@@ -506,7 +508,7 @@ void AutoCard::phNxpNciHal_getAutoCardConfig() {
 }
 
 NFCSTATUS AutoCard::handleVendorNciRspNtf(uint16_t dataLen, uint8_t *pData) {
-  NXPLOG_EXTNS_D(NXPLOG_ITEM_NXP_GEN_EXTN, "AutoCard:: %s Enter ", __func__);
+  NXPLOG_EXTNS_V(NXPLOG_ITEM_NXP_GEN_EXTN, "AutoCard:: %s Enter ", __func__);
 
   if (AutoCard::getInstance()->phNxpNciHal_handleHciAutoCardRsp(
           pData, dataLen) == NFCSTATUS_SUCCESS) {
@@ -519,7 +521,7 @@ NFCSTATUS AutoCard::handleVendorNciRspNtf(uint16_t dataLen, uint8_t *pData) {
        (pData[NCI_GID_INDEX] != (NCI_MT_NTF | NCI_GID_PROP))) ||
       (pData[NCI_OID_INDEX] != AUTOCARD_FW_API_OID) ||
       ((dataLen > AUTOCARD_STATUS_INDEX) &&
-       (pData[3] > STR_SET_ACTIVATE_AID))) {
+       (pData[3] > STR_SET_EVT_THRESHOLD_VAL))) {
     return NFCSTATUS_EXTN_FEATURE_FAILURE;
   }
 
@@ -533,6 +535,8 @@ NFCSTATUS AutoCard::handleVendorNciRspNtf(uint16_t dataLen, uint8_t *pData) {
                        pData + dataLen);
     PlatformAbstractionLayer::getInstance()->palSendNfcDataCallback(
         autocardNtf.size(), &autocardNtf[0]);
+    NXPLOG_EXTNS_I(NXPLOG_ITEM_NXP_GEN_EXTN, "AutoCard::%s handled NciRspNtf",
+                   __func__);
     return NFCSTATUS_EXTN_FEATURE_SUCCESS;
   }
   const uint8_t status = (dataLen > AUTOCARD_STATUS_INDEX)
@@ -559,33 +563,36 @@ NFCSTATUS AutoCard::handleVendorNciRspNtf(uint16_t dataLen, uint8_t *pData) {
   }
   PlatformAbstractionLayer::getInstance()->palSendNfcDataCallback(
       autocardRsp.size(), &autocardRsp[0]);
+  NXPLOG_EXTNS_I(NXPLOG_ITEM_NXP_GEN_EXTN, "AutoCard::%s handled NciRspNtf",
+                 __func__);
   return NFCSTATUS_EXTN_FEATURE_SUCCESS;
 }
 
 NFCSTATUS AutoCard::handleVendorNciMessage(uint16_t dataLen, uint8_t *pData) {
-  NXPLOG_EXTNS_D(NXPLOG_ITEM_NXP_GEN_EXTN, "AutoCard::%s Enter", __func__);
+  NXPLOG_EXTNS_V(NXPLOG_ITEM_NXP_GEN_EXTN, "AutoCard::%s Enter", __func__);
 
   if ((dataLen <= NCI_MSG_INDEX_FEATURE_VALUE) ||
       (pData[NCI_GID_INDEX] != (NCI_MT_CMD | NCI_GID_PROP)) ||
       (pData[NCI_OID_INDEX] != NCI_ROW_PROP_OID_VAL) ||
       (pData[NCI_MSG_INDEX_FOR_FEATURE] != AUTOCARD_FEATURE_SUB_GID) ||
-      (pData[AUTOCARD_SUB_OID_IDEX] > STR_SET_ACTIVATE_AID)) {
+      (pData[AUTOCARD_SUB_OID_IDEX] > STR_SET_EVT_THRESHOLD_VAL)) {
     return NFCSTATUS_EXTN_FEATURE_FAILURE;
   }
 
   uint8_t autocard_selection_mode = 0x00;
   uint8_t autocardStatus = NFCSTATUS_SUCCESS;
   AutoCard::getInstance()->autoCardCmdType = pData[AUTOCARD_SUB_OID_IDEX];
+  uint8_t chipType = PlatformAbstractionLayer::getInstance()->palGetChipType();
 
-  if (((PlatformAbstractionLayer::getInstance()->palGetChipType() != sn220u) &&
-       (PlatformAbstractionLayer::getInstance()->palGetChipType() != sn300u)) ||
-      ((PlatformAbstractionLayer::getInstance()->palGetChipType() == sn300u) &&
-       !mIsStrPhoneOffEnabled &&
+  bool isSupportedChip = (chipType == sn220u || chipType == sn300u);
+
+  if (!isSupportedChip ||
+      (isSupportedChip && !mIsStrPhoneOffEnabled &&
        pData[AUTOCARD_SUB_OID_IDEX] > AUTOCARD_GET_RF_PARAM)) {
     autocardStatus = AUTOCARD_STATUS_FEATURE_NOT_SUPPORTED;
     NXPLOG_EXTNS_E(NXPLOG_ITEM_NXP_GEN_EXTN,
                    "%s:AutoCard selection is not supported.", __func__);
-    if (PlatformAbstractionLayer::getInstance()->palGetChipType() == sn300u)
+    if (chipType == sn300u)
       NXPLOG_EXTNS_E(NXPLOG_ITEM_NXP_GEN_EXTN,
                      "%s: STR Reader profile will not support.", __func__);
   } else if (!PlatformAbstractionLayer::getInstance()->palGetNxpNumValue(
@@ -627,6 +634,8 @@ NFCSTATUS AutoCard::handleVendorNciMessage(uint16_t dataLen, uint8_t *pData) {
             "%s: AutoCard is enabled in NFCC and skipping the set counters "
             "command.",
             __func__);
+        NXPLOG_EXTNS_I(NXPLOG_ITEM_NXP_GEN_EXTN,
+                       "AutoCard::%s handled Vendor Nci Message", __func__);
         return NFCSTATUS_EXTN_FEATURE_SUCCESS;
       }
       autocardCmd[NCI_MSG_INDEX_FOR_FEATURE] = AUTOCARD_SET_COUNTERS_SUB_OID;
@@ -665,5 +674,7 @@ NFCSTATUS AutoCard::handleVendorNciMessage(uint16_t dataLen, uint8_t *pData) {
         autocardRsp.size(), autocardRsp.data());
   }
 
+  NXPLOG_EXTNS_I(NXPLOG_ITEM_NXP_GEN_EXTN,
+                 "AutoCard::%s handled Vendor Nci Message", __func__);
   return NFCSTATUS_EXTN_FEATURE_SUCCESS;
 }

@@ -1,6 +1,6 @@
 /**
  *
- *  Copyright 2025 NXP
+ *  Copyright 2025-2026 NXP
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -44,7 +44,7 @@ RfConfigManager *RfConfigManager::getInstance() {
 }
 
 NFCSTATUS RfConfigManager::processRsp(vector<uint8_t> rfConfigRsp) {
-  NXPLOG_EXTNS_D(NXPLOG_ITEM_NXP_GEN_EXTN, "RfConfigManager::%s: enter",
+  NXPLOG_EXTNS_V(NXPLOG_ITEM_NXP_GEN_EXTN, "RfConfigManager::%s: enter",
                  __func__);
   NFCSTATUS rspStatus = NFCSTATUS_EXTN_FEATURE_FAILURE;
 
@@ -64,6 +64,8 @@ NFCSTATUS RfConfigManager::processRsp(vector<uint8_t> rfConfigRsp) {
                         rfConfigRsp.end());
       mCmdRspCv.signal();
       rspStatus = NFCSTATUS_EXTN_FEATURE_SUCCESS;
+      NXPLOG_EXTNS_I(NXPLOG_ITEM_NXP_GEN_EXTN,
+                     "RfConfigManager::%s: handled NciRspNtf", __func__);
     }
   }
   return rspStatus;
@@ -265,7 +267,10 @@ bool RfConfigManager::checkUpdateRfRegisterConfig(
 
     string key(Trim(single_key_value.substr(0, search)));
     string value(Trim(single_key_value.substr(search + 1, string::npos)));
-    ParseUint(value.c_str(), &new_value);
+    if (!ParseUint(value.c_str(), &new_value)) {
+      NXPLOG_EXTNS_E(NXPLOG_ITEM_NXP_GEN_EXTN, "%s: Failed to parse value: %s",
+                     __func__, value.c_str());
+    }
     update_mode = BITWISE;
     NXPLOG_EXTNS_D(NXPLOG_ITEM_NXP_GEN_EXTN,
                    "RfConfigManager::%s: Update Key = %s Value: %02x", __func__,

@@ -859,10 +859,14 @@ static NFCSTATUS phDnldNfc_ProcessFrame(void* pContext,
       if (phDnldNfc_FTRaw == (pDlCtxt->FrameInp.Type)) {
         if ((0 != (pDlCtxt->tRspBuffInfo.wLen)) &&
             (NULL != (pDlCtxt->tRspBuffInfo.pBuff))) {
-          memcpy((pDlCtxt->tRspBuffInfo.pBuff), (pInfo->pBuff),
-                 (pInfo->wLength));
-
-          (pDlCtxt->tRspBuffInfo.wLen) = (pInfo->wLength);
+          if (pInfo->wLength > pDlCtxt->tRspBuffInfo.wLen) {
+            NXPLOG_FWDNLD_D("Response buffer is smaller than received data!!");
+            android_errorWriteLog(0x534e4554, "522373927");
+            memcpy((pDlCtxt->tRspBuffInfo.pBuff), (pInfo->pBuff), pDlCtxt->tRspBuffInfo.wLen);
+          } else {
+            memcpy((pDlCtxt->tRspBuffInfo.pBuff), (pInfo->pBuff), pInfo->wLength);
+            (pDlCtxt->tRspBuffInfo.wLen) = pInfo->wLength;
+          }
         } else {
           NXPLOG_FWDNLD_E("Cannot update Response buff with received data!!");
         }

@@ -36,24 +36,25 @@
  *
  ******************************************************************************/
 
-#ifndef __CONFIG_H
-#define __CONFIG_H
+#ifndef __CONFIG_EXT_H
+#define __CONFIG_EXT_H
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-int GetNxpStrValue(const char *name, char *p_value, unsigned long len);
-int GetNxpNumValue(const char *name, void *p_value, unsigned long len);
-int GetNxpByteArrayValue(const char *name, char *pValue, long bufflen,
-                         long *len);
+int GetNxpStrValue(const char* name, char* p_value, unsigned long len);
+int GetNxpNumValue(const char* name, void* p_value, unsigned long len);
+int GetNxpByteArrayValue(const char* name, char* pValue, long bufflen,
+                         long* len);
 void resetNxpConfig(void);
 int isNxpRFConfigModified();
 int isNxpConfigModified();
 int updateNxpConfigTimestamp();
 int updateNxpRfConfigTimestamp();
-void setNxpRfConfigPath(const char *name);
+void setNxpRfConfigPath(const char* name);
 void setNxpFwConfigPath();
+int get_vsr_api_level();
 
 #ifdef __cplusplus
 };
@@ -89,7 +90,7 @@ void setNxpFwConfigPath();
 #define NAME_OFFHOST_ROUTE_UICC "OFFHOST_ROUTE_UICC"
 #define NAME_NXP_EXTENDED_FIELD_DETECT_MODE "NXP_EXTENDED_FIELD_DETECT_MODE"
 #define NAME_MIFARE_READER_ENABLE "MIFARE_READER_ENABLE"
-#define NAME_NXP_AUTOCARD_PUT_APPLET_STATUS_BACK                               \
+#define NAME_NXP_AUTOCARD_PUT_APPLET_STATUS_BACK \
   "NXP_AUTOCARD_PUT_APPLET_STATUS_BACK"
 #define NAME_NXP_AUTOCARD_SELECTION_PHONE_OFF "NXP_AUTOCARD_SELECTION_PHONE_OFF"
 #define NAME_NXP_AUTOCARD_COUNTERS "NXP_AUTOCARD_COUNTERS"
@@ -102,5 +103,8 @@ void setNxpFwConfigPath();
 #define NAME_NXP_NTAG_REMOVAL_TIMER_VALUE "NXP_NTAG_REMOVAL_TIMER_VALUE"
 #define NAME_NXP_DUAL_ANTENNA_SUPPORTED "NXP_DUAL_ANTENNA_SUPPORTED"
 #define NAME_NXP_DUAL_ANTENNA_FOLDABLE "NXP_DUAL_ANTENNA_FOLDABLE"
+#define NAME_NXP_BROADCAST_FRAME_CONFIG "NXP_BROADCAST_FRAME_CONFIG"
+#define NAME_NXP_AUTO_OBSERVE_MODE_SUSPEND_CONFIG \
+  "NXP_AUTO_OBSERVE_MODE_SUSPEND_CONFIG"
 
-#endif // __CONFIG_H
+#endif  // __CONFIG_EXT_H

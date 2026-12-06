@@ -1,6 +1,6 @@
 /*
  *
- *  Copyright 2013-2025 NXP
+ *  Copyright 2013-2026 NXP
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -25,6 +25,7 @@
 
 #include <iomanip>
 #include <sstream>
+#include <memory>
 
 #include "NfcExtension.h"
 #include "ObserveMode.h"
@@ -71,7 +72,7 @@ int listDestroy(struct listHead* pList) {
     bListNotEmpty = listGetAndRemoveNext(pList, NULL);
   }
 
-  if (pthread_mutex_destroy(&pList->mutex) == -1) {
+  if (pthread_mutex_destroy(&pList->mutex) != 0) {
     NXPLOG_NCIHAL_E("Mutex destruction failed (errno=0x%08x)", errno);
     return 0;
   }
@@ -508,10 +509,10 @@ void phNxpNciHal_print_packet(const char* pString, const uint8_t* p_data,
         // Nothing to do
         break;
     }
-    free(print_buffer);
   } else {
     NXPLOG_NCIX_E("\nphNxpNciHal_print_packet:Failed to Allocate memory\n");
   }
+  free(print_buffer);
   return;
 }
 
@@ -664,8 +665,6 @@ void phNxpNciHal_emergency_recovery(uint8_t status) {
 *******************************************************************************/
 void phNxpNciHal_Memcpy(void* pDest, size_t destSize, const void* pSrc,
                         size_t srcSize) {
-  NXPLOG_NCIHAL_D("%s Enter srcSize:%zu, destSize:%zu", __func__, srcSize,
-                  destSize);
   if (srcSize > destSize) {
     srcSize = destSize;  // Truncate to avoid over flow
     NXPLOG_NCIHAL_E("%s Truncated length to avoid over flow ", __func__);

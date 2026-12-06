@@ -24,21 +24,18 @@ import android.annotation.IntDef;
 import android.content.Context;
 import android.content.Intent;
 import android.nfc.NfcAdapter;
-
 import com.nxp.nfc.INxpNfcNtfHandler;
 import com.nxp.nfc.INxpOEMCallbacks;
 import com.nxp.nfc.NxpNfcConstants;
 import com.nxp.nfc.NxpNfcLogger;
 import com.nxp.nfc.core.NfcOperations;
 import com.nxp.nfc.core.NxpNciPacketHandler;
-
 import java.io.IOException;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
-import java.util.concurrent.Executors;
 import java.util.Timer;
 import java.util.TimerTask;
-
+import java.util.concurrent.Executors;
 
 /**
  * This class is responsible to control lxdebug features
@@ -737,7 +734,7 @@ public class LxDebugEventHandler implements INxpNfcNtfHandler, INxpOEMCallbacks 
 
     /**
      *
-     * @deprecated This api is called by application to enable various debug notigications
+     * @deprecated This api is called by application to enable various debug notifications
      * of NFCC.
      * This api shall be called only if NfcService is enabled.
      * @return whether  the update of configuration is
@@ -745,7 +742,7 @@ public class LxDebugEventHandler implements INxpNfcNtfHandler, INxpOEMCallbacks 
      *          0x00 - success
      *          0x01 - NFC is not initialized
      *          0x03 - NFCC command failed
-     *          0xFF - Service Unavialable
+     *          0xFF - Service Unavailable
      */
     @Deprecated
     public @FdErrorCode int enableDebugNtf(byte fieldValue) {
@@ -757,7 +754,7 @@ public class LxDebugEventHandler implements INxpNfcNtfHandler, INxpOEMCallbacks 
     }
 
     /**
-     * This api is called by application to enable various debug notigications
+     * This api is called by application to enable various debug notifications
      * of NFCC.
      * This api shall be called only if NfcService is enabled.
      * @param fieldValue : bytes to be set for lxdebug config.
@@ -768,7 +765,7 @@ public class LxDebugEventHandler implements INxpNfcNtfHandler, INxpOEMCallbacks 
      *          0x03 - NFCC command failed
      *          0x04 - Invalid argument In case of fieldValue
      *                 is not 2 bytes.
-     *          0xFF - Service Unavialable
+     *          0xFF - Service Unavailable
      */
     public @FdErrorCode int enableDebugNtf(byte[] fieldValue) {
         NxpNfcLogger.d(TAG, "Entry enableDebugNtf");

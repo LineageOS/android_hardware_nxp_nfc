@@ -1,5 +1,5 @@
 /*
- * Copyright 2010-2019, 2022-2025 NXP
+ * Copyright 2010-2019, 2022-2026 NXP
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -69,8 +69,12 @@ static uint8_t phNxpLog_SetGlobalLogLevel(void) {
   const int len = property_get(PROP_NAME_NXPLOG_GLOBAL_LOGLEVEL, valueStr, "");
   if (len > 0) {
     /* let Android property override .conf variable */
-    const int ret = sscanf(valueStr, "%lu", &num);
-    if (ret) level = static_cast<unsigned char>(num);
+    char* endptr = nullptr;
+    errno = 0;
+    num = std::strtoull(valueStr, &endptr, 10);
+    if (errno == 0 && endptr != valueStr) {
+      level = static_cast<unsigned char>(num);
+    }
   }
   memset(&gLog_level, level, sizeof(nci_log_level_t));
   return level;
@@ -99,8 +103,12 @@ static void phNxpLog_SetHALLogLevel(uint8_t level) {
   len = property_get(PROP_NAME_NXPLOG_NCIHAL_LOGLEVEL, valueStr, "");
   if (len > 0) {
     /* let Android property override .conf variable */
-    const int ret = sscanf(valueStr, "%lu", &num);
-    if (ret) gLog_level.hal_log_level = static_cast<unsigned char>(num);
+    char* endptr = nullptr;
+    errno = 0;
+    num = std::strtoull(valueStr, &endptr, 10);
+    if (errno == 0 && endptr != valueStr) {
+      gLog_level.hal_log_level = static_cast<unsigned char>(num);
+    }
   }
 }
 
@@ -146,8 +154,12 @@ static void phNxpLog_SetExtnsLogLevel(uint8_t level) {
   len = property_get(PROP_NAME_NXPLOG_EXTNS_LOGLEVEL, valueStr, "");
   if (len > 0) {
     /* let Android property override .conf variable */
-    const int ret = sscanf(valueStr, "%lu", &num);
-    if (ret) gLog_level.extns_log_level = static_cast<unsigned char>(num);
+    char* endptr = nullptr;
+    errno = 0;
+    num = std::strtoull(valueStr, &endptr, 10);
+    if (errno == 0 && endptr != valueStr) {
+      gLog_level.extns_log_level = static_cast<unsigned char>(num);
+    }
   }
 }
 
@@ -173,8 +185,12 @@ static void phNxpLog_SetTmlLogLevel(uint8_t level) {
   len = property_get(PROP_NAME_NXPLOG_TML_LOGLEVEL, valueStr, "");
   if (len > 0) {
     /* let Android property override .conf variable */
-    const int ret = sscanf(valueStr, "%lu", &num);
-    if (ret) gLog_level.tml_log_level = static_cast<unsigned char>(num);
+    char* endptr = nullptr;
+    errno = 0;
+    num = std::strtoull(valueStr, &endptr, 10);
+    if (errno == 0 && endptr != valueStr) {
+      gLog_level.tml_log_level = static_cast<unsigned char>(num);
+    }
   }
 }
 
@@ -200,8 +216,12 @@ static void phNxpLog_SetDnldLogLevel(uint8_t level) {
   len = property_get(PROP_NAME_NXPLOG_FWDNLD_LOGLEVEL, valueStr, "");
   if (len > 0) {
     /* let Android property override .conf variable */
-    const int ret = sscanf(valueStr, "%lu", &num);
-    if (ret) gLog_level.dnld_log_level = static_cast<unsigned char>(num);
+    char* endptr = nullptr;
+    errno = 0;
+    num = std::strtoull(valueStr, &endptr, 10);
+    if (errno == 0 && endptr != valueStr) {
+      gLog_level.dnld_log_level = static_cast<unsigned char>(num);
+    }
   }
 }
 
@@ -232,8 +252,10 @@ static void phNxpLog_SetNciTxLogLevel(uint8_t level) {
   len = property_get(PROP_NAME_NXPLOG_NCI_LOGLEVEL, valueStr, "");
   if (len > 0) {
     /* let Android property override .conf variable */
-    const int ret = sscanf(valueStr, "%lu", &num);
-    if (ret) {
+    char* endptr = nullptr;
+    errno = 0;
+    num = std::strtoull(valueStr, &endptr, 10);
+    if (errno == 0 && endptr != valueStr) {
       gLog_level.ncix_log_level = static_cast<unsigned char>(num);
       gLog_level.ncir_log_level = static_cast<unsigned char>(num);
     }
@@ -257,7 +279,8 @@ static void phNxpLog_setLxLoggingEnabled() {
   bool config_found = false;
 
   char valueStr[PROPERTY_VALUE_MAX] = {0};
-  int len = property_get("persist.vendor.nfc.nxp.lx_debug_mask", valueStr, "");
+  const int len =
+      property_get("persist.vendor.nfc.nxp.lx_debug_mask", valueStr, "");
   if (len > 0) {
     if (sscanf(valueStr, "%lx", &prop_val) == 1) {
       prop_found = true;
@@ -295,6 +318,15 @@ static void phNxpLog_setLxLoggingEnabled() {
 bool_t phNxpLog_isLxLoggingEnabled() {
   return gLog_level.is_lx_logging_enabled;
 }
+
+/*******************************************************************************
+ * Function         phNxpLog_enableLxLogging
+ *
+ * Description      Enables lx logging
+ *
+ * Returns          void
+ ******************************************************************************/
+void phNxpLog_enableLxLogging() { gLog_level.is_lx_logging_enabled = true; }
 
 /******************************************************************************
  * Function         phNxpLog_InitializeLogLevel

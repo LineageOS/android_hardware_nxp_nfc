@@ -215,7 +215,12 @@ NFCSTATUS Mpos::processMposNciRspNtf(const std::vector<uint8_t> &pData) {
     return NFCSTATUS_EXTN_FEATURE_FAILURE;
   }
   updateState(state);
-  return processMposEvent(state);
+  NFCSTATUS status = processMposEvent(state);
+  if (status == NFCSTATUS_EXTN_FEATURE_SUCCESS) {
+    NXPLOG_EXTNS_I(NXPLOG_ITEM_NXP_GEN_EXTN, "Mpos::%s: handled NciRspNtf",
+                   __func__)
+  }
+  return status;
 }
 
 uint8_t Mpos::parseNfceeDiscReqNtf(const std::vector<uint8_t> &pData) {
@@ -422,6 +427,7 @@ void Mpos::cardRemovalTimeoutHandler(union sigval val) {
       NXPLOG_EXTNS_E(NXPLOG_ITEM_NXP_GEN_EXTN, "%s:DISC_NTF_TIMEOUT", __func__);
       NfcExtEventData_t eventData;
       eventData.hal_event = NFCC_HAL_FATAL_ERR_CODE;
+      eventData.hal_event_status = HAL_EVT_STATUS_ERR;
       vendor_nfc_handle_event(HANDLE_HAL_EVENT, eventData);
       abort();
     }

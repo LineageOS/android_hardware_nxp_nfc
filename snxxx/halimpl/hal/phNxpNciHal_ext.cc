@@ -566,6 +566,11 @@ static NFCSTATUS phNxpNciHal_ext_process_nfc_init_rsp(uint8_t* p_ntf,
                         p_ntf[len - 2], p_ntf[len - 1], p_ntf[len]);
         status = NFCSTATUS_FAILED;
       }
+      if (*p_len > sizeof(bCoreInitRsp)) {
+        android_errorWriteLog(0x534e4554, "522375531");
+        NXPLOG_NCIHAL_E("%s invalid CORE_INIT_RSP len", __func__);
+        goto core_reset_err;
+      }
       iCoreInitRspLen = *p_len;
       memcpy(bCoreInitRsp, p_ntf, *p_len);
       NXPLOG_NCIHAL_D("NxpNci> FW Version: %x.%x.%x", p_ntf[len - 2],

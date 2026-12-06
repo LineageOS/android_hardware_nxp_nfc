@@ -32,7 +32,7 @@
  *  See the License for the specific language governing permissions and
  *  limitations under the License.
  *
- *  Copyright 2013-2021, 2023-2025 NXP
+ *  Copyright 2013-2021, 2023-2026 NXP
  *
  ******************************************************************************/
 
@@ -64,9 +64,10 @@ const char alternative_config_path[] = "";
 #endif
 
 #if 1
-const char* transport_config_paths[] = {"/odm/etc/", "/vendor/etc/", "/etc/"};
+static const char* transport_config_paths[] = {"/odm/etc/", "/vendor/etc/",
+                                               "/etc/"};
 #else
-const char* transport_config_paths[] = {"res/"};
+static const char* transport_config_paths[] = {"res/"};
 #endif
 const int transport_config_path_size =
     (sizeof(transport_config_paths) / sizeof(transport_config_paths[0]));
@@ -89,7 +90,7 @@ const char tr_config_timestamp_path[] =
 const char config_timestamp_path[] =
     "/data/vendor/nfc/libnfc-nxpConfigState.bin";
 
-char nxp_rf_config_path[256] = "/system/vendor/libnfc-nxp_RF.conf";
+static char nxp_rf_config_path[256] = "/system/vendor/libnfc-nxp_RF.conf";
 #if (defined(__arm64__) || defined(__aarch64__) || defined(_M_ARM64))
 char Fw_Lib_Path[256] = "/vendor/lib64/libsn100u_fw.so";
 #else
@@ -98,7 +99,7 @@ char Fw_Lib_Path[256] = "/vendor/lib/libsn100u_fw.so";
 
 const char nci_update_config_path[] = "/data/vendor/nfc/libnfc-nci-update.conf";
 
-void readOptionalConfig(const char* optional);
+static void readOptionalConfig(const char* optional);
 
 size_t readConfigFile(const char* fileName, uint8_t** p_data) {
   if (!fileName || !p_data) {
@@ -106,31 +107,25 @@ size_t readConfigFile(const char* fileName, uint8_t** p_data) {
     return 0;
   }
 
-  FILE* fd = fopen(fileName, "rb");
-  if (fd == nullptr) return 0;
+  std::unique_ptr<FILE, decltype(&fclose)> fd(fopen(fileName, "rb"), fclose);
+  if (!fd) return 0;
 
-  // RAII wrapper for automatic file closure
-  const struct FileGuard {
-    FILE* f;
-    FileGuard(FILE* file) : f(file) {}
-    ~FileGuard() {
-      if (f) fclose(f);
-    }
-  } guard(fd);
-
-  if (fseek(fd, 0L, SEEK_END) != 0) {
+  if (fseek(fd.get(), 0L, SEEK_END) != 0) {
     ALOGE("%s Failed to seek to end of file", __func__);
     return 0;
   }
 
-  const long file_size_long = ftell(fd);
+  const long file_size_long = ftell(fd.get());
   if (file_size_long < 0) {
     ALOGE("%s Invalid file size file_size = %ld", __func__, file_size_long);
     return 0;
   }
 
   const size_t file_size = static_cast<size_t>(file_size_long);
-  rewind(fd);
+  if (fseek(fd.get(), 0L, SEEK_SET) != 0) {
+    ALOGE("%s Failed to seek to beginning of file", __func__);
+    return 0;
+  }
 
   // Use smart pointer for automatic cleanup
   std::unique_ptr<uint8_t[]> buffer =
@@ -140,7 +135,7 @@ size_t readConfigFile(const char* fileName, uint8_t** p_data) {
     return 0;
   }
 
-  const size_t read = fread(buffer.get(), file_size, 1, fd);
+  size_t read = fread(buffer.get(), file_size, 1, fd.get());
   if (read == 1) {
     buffer[file_size] = '\n';
     *p_data = buffer.release();  // Transfer ownership to caller
@@ -237,7 +232,7 @@ std::atomic<bool> CNfcConfig::is_initialized{false};
 ** Returns:     1, if printable, otherwise 0
 **
 *******************************************************************************/
-inline bool isPrintable(char c) {
+static inline bool isPrintable(char c) {
   return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
          (c >= '0' && c <= '9') || c == '/' || c == '_' || c == '-' || c == '.';
 }
@@ -251,7 +246,7 @@ inline bool isPrintable(char c) {
 ** Returns:     true, if numerical digit
 **
 *******************************************************************************/
-inline bool isDigit(char c, int base) {
+static inline bool isDigit(char c, int base) {
   if ('0' <= c && c <= '9') return true;
   if (base == 16) {
     if (('A' <= c && c <= 'F') || ('a' <= c && c <= 'f')) return true;
@@ -268,13 +263,14 @@ inline bool isDigit(char c, int base) {
 ** Returns:     numerical value if decimal or hex char, otherwise 0
 **
 *******************************************************************************/
-inline int getDigitValue(char c, int base) {
+static inline int getDigitValue(char c, int base) {
   if ('0' <= c && c <= '9') return c - '0';
   if (base == 16) {
-    if ('A' <= c && c <= 'F')
+    if ('A' <= c && c <= 'F') {
       return c - 'A' + 10;
-    else if ('a' <= c && c <= 'f')
+    } else if ('a' <= c && c <= 'f') {
       return c - 'a' + 10;
+    }
   }
   return 0;
 }
@@ -289,8 +285,8 @@ inline int getDigitValue(char c, int base) {
 ** Returns:     none
 **
 *******************************************************************************/
-bool findConfigFilePathFromTransportConfigPaths(const string& configName,
-                                                string& filePath) {
+static bool findConfigFilePathFromTransportConfigPaths(const string& configName,
+                                                       string& filePath) {
   if (configName.empty()) {
     ALOGE("%s Config name is empty", __func__);
     filePath = "";
@@ -342,7 +338,9 @@ bool CNfcConfig::readConfig(const char* name, bool bResetContent) {
   const size_t config_size = readConfigFile(name, &p_config);
   if (p_config == nullptr) {
     ALOGE("%s Cannot open config file %s", __func__, name);
-    if (bResetContent) mValidFile = false;
+    if (bResetContent) {
+      mValidFile = false;
+    }
     return false;
   }
 
@@ -373,19 +371,20 @@ bool CNfcConfig::readConfig(const char* name, bool bResetContent) {
   mCurrentFile = name;
 
   if (size() > 0) {
-    if (bResetContent)
+    if (bResetContent) {
       clean();
-    else
+    } else {
       moveToList();
+    }
   }
 
   for (size_t offset = 0; offset != config_size; ++offset) {
     c = p_config[offset];
     switch (state & 0xff) {
       case BEGIN_LINE:
-        if (c == '#')
+        if (c == '#') {
           state = END_LINE;
-        else if (isPrintable(c)) {
+        } else if (isPrintable(c)) {
           i = 0;
           token.clear();
           strValue.clear();
@@ -482,12 +481,10 @@ bool CNfcConfig::readConfig(const char* name, bool bResetContent) {
             }
           }
           if (strValue.length() > 0) {
-            pParam = new CNfcParam(token.c_str(), strValue);
+            add(new CNfcParam(token.c_str(), strValue));
           } else {
-            pParam = new CNfcParam(token.c_str(), numValue);
+            add(new CNfcParam(token.c_str(), numValue));
           }
-          add(pParam);
-          pParam = NULL;
           strValue.clear();
           numValue = 0;
           Reset(IsStringValue);
@@ -497,9 +494,7 @@ bool CNfcConfig::readConfig(const char* name, bool bResetContent) {
         if (c == '"') {
           strValue.push_back('\0');
           state = END_LINE;
-          pParam = new CNfcParam(token.c_str(), strValue);
-          add(pParam);
-          pParam = NULL;
+          add(new CNfcParam(token.c_str(), strValue));
         } else if (isPrintable(c)) {
           strValue.push_back(c);
         }
@@ -933,11 +928,12 @@ void CNfcConfig::dump() {
   for (list<const CNfcParam*>::iterator it = m_list.begin(),
                                         itEnd = m_list.end();
        it != itEnd; ++it) {
-    if ((*it)->str_len() > 0)
+    if ((*it)->str_len() > 0) {
       ALOGD("%s %s \t= %s", __func__, (*it)->c_str(), (*it)->str_value());
-    else
+    } else {
       ALOGD("%s %s \t= (0x%0lX)\n", __func__, (*it)->c_str(),
             (*it)->numValue());
+    }
   }
 }
 /*******************************************************************************

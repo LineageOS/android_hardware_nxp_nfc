@@ -1,5 +1,5 @@
 /*
- * Copyright 2010-2025 NXP
+ * Copyright 2010-2026 NXP
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -51,6 +51,8 @@ static NFCSTATUS phTmlNfc_StartThread(void);
 static void phTmlNfc_ReadDeferredCb(void* pParams);
 static void* phTmlNfc_TmlThread(void* pParam);
 static int phTmlNfc_WaitReadInit(void);
+static bool phTmlNfc_isResponseForLastCommand(uint8_t* pBuffer,
+                                              uint16_t wLength);
 
 /* Function definitions */
 
@@ -98,8 +100,9 @@ NFCSTATUS phTmlNfc_Init(pphTmlNfc_Config_t pConfig) {
     } else {
       /*Configure transport layer for communication*/
       if ((gpTransportObj == NULL) &&
-          (NFCSTATUS_SUCCESS != phTmlNfc_ConfigTransport()))
+          (NFCSTATUS_SUCCESS != phTmlNfc_ConfigTransport())) {
         return NFCSTATUS_FAILED;
+      }
 
       if (!gpTransportObj->Flushdata(pConfig)) {
         NXPLOG_NCIHAL_E("Flushdata Failed");
@@ -121,8 +124,11 @@ NFCSTATUS phTmlNfc_Init(pphTmlNfc_Config_t pConfig) {
         phTmlNfc_IoCtl(phTmlNfc_e_SetNfcState);
         gpphTmlNfc_Context->tReadInfo.bEnable = 0;
         gpphTmlNfc_Context->tReadInfo.bThreadBusy = false;
-        if (pConfig->fragment_len == 0x00)
+        gpphTmlNfc_Context->lastCommand = NULL;
+        gpphTmlNfc_Context->lastCmdLen = 0;
+        if (pConfig->fragment_len == 0x00) {
           pConfig->fragment_len = PH_TMLNFC_FRGMENT_SIZE_PN557;
+        }
         gpphTmlNfc_Context->fragment_len = pConfig->fragment_len;
 
         if (0 != sem_init(&gpphTmlNfc_Context->rxSemaphore, 0, 0) ||
@@ -255,8 +261,8 @@ static void* phTmlNfc_TmlThread(void* pParam) {
       /* Read the data from the file onto the buffer */
       if (NULL != gpphTmlNfc_Context->pDevHandle) {
         NXPLOG_TML_D("NFCC - Invoking Read.....\n");
-        dwNoBytesWrRd = gpTransportObj->Read(gpphTmlNfc_Context->pDevHandle,
-                                             tMsg.data, PHNCI_MAX_DATA_LEN);
+        dwNoBytesWrRd = static_cast<int16_t>(gpTransportObj->Read(
+            gpphTmlNfc_Context->pDevHandle, tMsg.data, PHNCI_MAX_DATA_LEN));
 
         if (-1 == dwNoBytesWrRd) {
           NXPLOG_TML_E("NFCC - Error in Read.....\n");
@@ -396,6 +402,11 @@ NFCSTATUS phTmlNfc_Shutdown(void) {
     }
     NXPLOG_TML_D("bThreadDone == 0");
 
+    if (gpphTmlNfc_Context->lastCommand) {
+      free(gpphTmlNfc_Context->lastCommand);
+      gpphTmlNfc_Context->lastCommand = NULL;
+      gpphTmlNfc_Context->lastCmdLen = 0;
+    }
   } else {
     wShutdownStatus = PHNFCSTVAL(CID_NFC_TML, NFCSTATUS_NOT_INITIALISED);
   }
@@ -432,6 +443,7 @@ NFCSTATUS phTmlNfc_Write(uint8_t* pBuffer, uint16_t wLength) {
     if ((NULL != gpphTmlNfc_Context->pDevHandle) && (NULL != pBuffer) &&
         (PH_TMLNFC_RESET_VALUE != wLength)) {
       NXPLOG_TML_D("NFCC - Write requested.....\n");
+      phNxpNciHal_print_packet("SEND", pBuffer, wLength);
       do {
         /* Write the data in the buffer onto the file */
         NXPLOG_TML_D("NFCC - Invoking Write.....\n");
@@ -455,7 +467,6 @@ NFCSTATUS phTmlNfc_Write(uint8_t* pBuffer, uint16_t wLength) {
             break;
           }
         } else {
-          phNxpNciHal_print_packet("SEND", pBuffer, wLength);
           retry_cnt = 0;
           NXPLOG_TML_I("NFCC - Write successful.....\n");
           break;
@@ -788,12 +799,15 @@ static void phTmlNfc_ReadDeferredCb(void* pParams) {
   phTmlNfc_TransactInfo_t* pTransactionInfo =
       static_cast<phTmlNfc_TransactInfo_t*>(pParams);
 
-  /* Reset the flag to accept another Read Request */
-  gpphTmlNfc_Context->tReadInfo.bThreadBusy = false;
+  if (!phTmlNfc_isResponseForLastCommand(pTransactionInfo->pBuff,
+                                         pTransactionInfo->wLength)) {
+    /* Reset the flag to accept another Read Request */
+    gpphTmlNfc_Context->tReadInfo.bThreadBusy = false;
 
-  /* Read again because read must be pending always except FWDNLD.*/
-  if (!phTmlNfc_IsFwDnldModeEnabled()) {
-    phNxpNciHal_enableTmlRead();
+    /* Read again because read must be pending always except FWDNLD.*/
+    if (!phTmlNfc_IsFwDnldModeEnabled()) {
+      phNxpNciHal_enableTmlRead();
+    }
   }
 
   gpphTmlNfc_Context->tReadInfo.pThread_Callback(
@@ -874,4 +888,101 @@ NFCSTATUS phTmlNfc_Shutdown_CleanUp() {
   const NFCSTATUS wShutdownStatus = phTmlNfc_Shutdown();
   phTmlNfc_CleanUp();
   return wShutdownStatus;
+}
+
+/*******************************************************************************
+**
+** Function         phTmlNfc_markLastCommand
+**
+** Description      Marks passed command as the last command for this transport
+**                  session. On receiving response for this command no more
+**                  read will be pending.
+**
+** Parameters       pBuffer - Buffer containing last sent command.
+**                  wLength - Length of passed buffer
+**
+** Returns          None
+**
+*******************************************************************************/
+
+void phTmlNfc_markLastCommand(uint8_t* pBuffer, uint16_t wLength) {
+  if (pBuffer && wLength >= 3) {
+    if (gpphTmlNfc_Context->lastCommand) {
+      free(gpphTmlNfc_Context->lastCommand);
+      gpphTmlNfc_Context->lastCommand = NULL;
+      gpphTmlNfc_Context->lastCmdLen = 0;
+    }
+    gpphTmlNfc_Context->lastCommand = (uint8_t*)calloc(1, wLength);
+    if (!gpphTmlNfc_Context->lastCommand) {
+      NXPLOG_TML_E("%s: Failed to allocate buffer", __func__);
+      return;
+    }
+    memcpy(gpphTmlNfc_Context->lastCommand, pBuffer, wLength);
+    gpphTmlNfc_Context->lastCmdLen = wLength;
+    NXPLOG_TML_D("%s: Marking last command for this session", __func__);
+    phNxpNciHal_print_packet("DEBUG", gpphTmlNfc_Context->lastCommand, wLength);
+  } else {
+    NXPLOG_TML_E("%s: Invalid command", __func__);
+  }
+}
+
+/*******************************************************************************
+**
+** Function         phTmlNfc_isResponseForLastCommand
+**
+** Description      Check if we received rsp/ntf for command marked as last
+**                  command. If true Tml thread will not invoke any more read.
+**
+** Parameters       pBuffer - Buffer containing rsp/ntf.
+**                  wLength - Length of passed buffer
+**
+** Returns          true if passed buffer is rsp/ntf for last command.
+**                  false otherwise.
+**
+*******************************************************************************/
+
+bool phTmlNfc_isResponseForLastCommand(uint8_t* pBuffer, uint16_t wLength) {
+  if (!pBuffer || wLength < 3) {
+    NXPLOG_TML_E("%s: Invalid response", __func__);
+    return false;
+  }
+  if (!gpphTmlNfc_Context->lastCommand || gpphTmlNfc_Context->lastCmdLen < 3) {
+    // Last command is not set
+    return false;
+  }
+  if (((gpphTmlNfc_Context->lastCommand[0x00] & NCI_GID_MASK) ==
+       (pBuffer[0x00] & NCI_GID_MASK)) &&
+      ((gpphTmlNfc_Context->lastCommand[0x01] & NCI_OID_MASK) ==
+       (pBuffer[0x01] & NCI_OID_MASK))) {
+    // Response matched for lastCommand. Check is ntf is expected
+    if (wLength > 3 && pBuffer[0] == 0x40 && pBuffer[1] == 0x00 &&
+        pBuffer[2] == 0x01 && pBuffer[3] == 0x00) {
+      if (gpphTmlNfc_Context->lastCmdLen > 3 &&
+          gpphTmlNfc_Context->lastCommand[0x03] != 0x80) {
+        NXPLOG_TML_I(
+            "%s: Response received for last command, waiting for notification",
+            __func__);
+        return false;
+      } else {
+        // CORE_RESET for FW DOWNLOAD. No Ntf is expected
+      }
+    }
+    if (wLength > 3 && pBuffer[0] == 0x42 && pBuffer[1] == 0x01 &&
+        pBuffer[2] == 0x01 && pBuffer[3] == 0x00 && IS_CHIP_TYPE_GE(sn100u)) {
+      NXPLOG_TML_I(
+          "%s: Response received for last command, waiting for notification",
+          __func__);
+      return false;
+    }
+    // All remaining commands no ntfs are expected.
+    NXPLOG_TML_I("%s: Response received for last command, Skip enable read",
+                 __func__);
+    if (gpphTmlNfc_Context->lastCommand) {
+      free(gpphTmlNfc_Context->lastCommand);
+      gpphTmlNfc_Context->lastCommand = NULL;
+    }
+    return true;
+  } else {
+    return false;
+  }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright 2012-2025 NXP
+ * Copyright 2012-2026 NXP
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -36,7 +36,7 @@
 #define PHLIBNFC_IOCTL_DNLD_SN220U_GETVERLEN (0x0FU)
 #define PHLIBNFC_IOCTL_DNLD_SN300U_GETVERLEN MAX_GET_VER_RESP_LEN
 #define IS_EQUAL(ExpectedHwVer, HwVerFromChip) \
-  (ExpectedHwVer == (HwVerFromChip & PHDNLDNFC_UPPER_NIBBLE_MASK))
+  ((ExpectedHwVer) == ((HwVerFromChip) & PHDNLDNFC_UPPER_NIBBLE_MASK))
 #define CRC_SN300 (0xCFFC001F)
 /* External global variable to get FW version */
 extern uint16_t wFwVer;
@@ -449,7 +449,8 @@ static void phNxpNciHal_fw_dnld_get_version_cb(void* pContext, NFCSTATUS status,
                         pRespBuff->pBuff[0]))))) ||
            (IS_CHIP_TYPE_EQ(sn100u) &&
             IS_EQUAL(PHDNLDNFC_HWVER_VENUS_MRA1_0, pRespBuff->pBuff[0])) ||
-           ((IS_CHIP_TYPE_EQ(sn220u) || IS_CHIP_TYPE_EQ(pn560)) &&
+           ((IS_CHIP_TYPE_EQ(sn220u) || IS_CHIP_TYPE_EQ(pn560) ||
+             IS_CHIP_TYPE_EQ(pn560_v2)) &&
             IS_EQUAL(PHDNLDNFC_HWVER_VULCAN_MRA1_0, pRespBuff->pBuff[0])) ||
            (IS_CHIP_TYPE_EQ(sn300u) &&
             IS_EQUAL(PHDNLDNFC_HWVER_EOS_MRA2_0, pRespBuff->pBuff[0])));
@@ -464,7 +465,8 @@ static void phNxpNciHal_fw_dnld_get_version_cb(void* pContext, NFCSTATUS status,
                    (PHDNLDNFC_HWVER_VENUS_MRA1_0 & pRespBuff->pBuff[0])) {
           (gphNxpNciHal_fw_IoctlCtx.bChipVer) = pRespBuff->pBuff[0];
           bExpectedLen = PHLIBNFC_IOCTL_DNLD_SN100U_GETVERLEN;
-        } else if ((IS_CHIP_TYPE_EQ(sn220u) || IS_CHIP_TYPE_EQ(pn560)) &&
+        } else if ((IS_CHIP_TYPE_EQ(sn220u) || IS_CHIP_TYPE_EQ(pn560) ||
+                    IS_CHIP_TYPE_EQ(pn560_v2)) &&
                    (PHDNLDNFC_HWVER_VULCAN_MRA1_0 & pRespBuff->pBuff[0])) {
           (gphNxpNciHal_fw_IoctlCtx.bChipVer) = pRespBuff->pBuff[0];
           bExpectedLen = PHLIBNFC_IOCTL_DNLD_SN220U_GETVERLEN;
@@ -663,8 +665,9 @@ static void phNxpNciHal_fw_dnld_get_sessn_state_cb(void* pContext,
         if (PHLIBNFC_FWDNLD_SESSNOPEN == pRespBuff->pBuff[0]) {
           NXPLOG_FWDNLD_E("Prev Fw Upgrade Session still Open..");
           (gphNxpNciHal_fw_IoctlCtx.bPrevSessnOpen) = true;
-          if (IS_CHIP_TYPE_EQ(sn100u))
+          if (IS_CHIP_TYPE_EQ(sn100u)) {
             gphNxpNciHal_fw_IoctlCtx.bVenReset = true;
+          }
           if ((gphNxpNciHal_fw_IoctlCtx.bDnldInitiated) == true) {
             NXPLOG_FWDNLD_D(
                 "Session still Open after Prev Fw Upgrade attempt!!");
@@ -817,7 +820,8 @@ static NFCSTATUS phNxpNciHal_fw_dnld_log_read(void* pContext, NFCSTATUS status,
        ((((gphNxpNciHal_fw_IoctlCtx.bPrevSessnOpen) == true)) &&
         ((gphNxpNciHal_fw_IoctlCtx.bRetryDnld) == true))) ||
       IS_CHIP_TYPE_EQ(sn100u) || IS_CHIP_TYPE_EQ(sn220u) ||
-      IS_CHIP_TYPE_EQ(pn560) || IS_CHIP_TYPE_EQ(sn300u))
+      IS_CHIP_TYPE_EQ(pn560) || IS_CHIP_TYPE_EQ(pn560_v2) ||
+      IS_CHIP_TYPE_EQ(sn300u))
 
   {
     return NFCSTATUS_SUCCESS;
@@ -1759,9 +1763,6 @@ static NFCSTATUS phLibNfc_VerifyCrcStatus(uint8_t bCrcStatus) {
           wStatus = NFCSTATUS_FAILED;
           break;
         }
-        default: {
-          break;
-        }
       }
     }
 
@@ -1794,8 +1795,9 @@ static NFCSTATUS phLibNfc_VerifySNxxxU_CrcStatus(uint8_t* bCrcStatus) {
   chkIntgRspBuf.data_len = chkIntgRspBuf.pBuff[0];
   chkIntgRspBuf.code_len = chkIntgRspBuf.pBuff[1];
   if (chkIntgRspBuf.data_len > DATAINFO_LEN ||
-      chkIntgRspBuf.code_len > CODEINFO_LEN)
+      chkIntgRspBuf.code_len > CODEINFO_LEN) {
     return NFCSTATUS_FAILED;
+  }
 
   /*Skip byte*/
   crc_info_buf = bCrcStatus + 3;

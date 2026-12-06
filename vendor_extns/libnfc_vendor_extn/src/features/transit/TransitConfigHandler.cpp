@@ -1,6 +1,6 @@
 /**
  *
- *  Copyright 2025 NXP
+ *  Copyright 2025-2026 NXP
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -17,14 +17,19 @@
  **/
 
 #include "TransitConfigHandler.h"
+
+#include <android-base/file.h>
+#include <android-base/properties.h>
+#include <phNxpConfigExt.h>
+#include <phNxpLog.h>
+
+#include <fstream>
+
 #include "NfcExtensionConstants.h"
 #include "NfcExtensionController.h"
 #include "NfcExtensionWriter.h"
 #include "PlatformAbstractionLayer.h"
 #include "RfConfigManager.h"
-#include <android-base/file.h>
-#include <fstream>
-#include <phNxpLog.h>
 
 using android::base::WriteStringToFile;
 using std::vector;
@@ -74,7 +79,11 @@ bool TransitConfigHandler::storeVendorConfig(vector<uint8_t> configPkt) {
 }
 
 bool TransitConfigHandler::updateVendorConfig(vector<uint8_t> configPkt) {
-  const std::string vendorNciConfigPath = "/data/vendor/nfc/libnfc-nci-update.conf";
+  int vendor_api_level = get_vsr_api_level();
+  const std::string vendorNciConfigPath =
+      (vendor_api_level == -1 || vendor_api_level > __ANDROID_API_V__)
+          ? "/data/vendor/nfc/libnfc-nci-update.conf"
+          : "/data/vendor/nfc/libnfc-nxpTransit.conf";
   bool status = false;
 
   if (configPkt.size() > 0) {
@@ -166,12 +175,15 @@ NFCSTATUS TransitConfigHandler::handleVendorNciMessage(uint16_t dataLen,
           RF_REGISTER_NCI_VENDOR_RSP_FAILURE);
     }
   }
+  NXPLOG_EXTNS_I(NXPLOG_ITEM_NXP_GEN_EXTN,
+                 "TransitConfigHandler::%s handled Vendor Nci Message",
+                 __func__);
   return NFCSTATUS_EXTN_FEATURE_SUCCESS;
 }
 
 NFCSTATUS TransitConfigHandler::handleVendorNciRspNtf(uint16_t dataLen,
                                                       uint8_t *pData) {
-  NXPLOG_EXTNS_D(NXPLOG_ITEM_NXP_GEN_EXTN,
+  NXPLOG_EXTNS_V(NXPLOG_ITEM_NXP_GEN_EXTN,
                  "TransitConfigHandler::%s Enter dataLen:%d", __func__,
                  dataLen);
   const std::vector<uint8_t> pRspVec(pData, pData + dataLen);
